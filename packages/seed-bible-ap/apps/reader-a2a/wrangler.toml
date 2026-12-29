@@ -74,9 +74,9 @@ pattern = "seed-reader-a2a.faithnet.io"
 custom_domain = true
 
 [env.faithnet.vars]
-# Whose people may sign in: faithnet, this reader's own town, and AP1 (their own reading and Library, the companion, and
-# the Scripture agent's members' service). Take "ap1" out here and in apps/reader-web/.env.faithnet to stop.
-ESTATE_IDS = "faithnet,ap1"
+# Whose people may sign in: faithnet, this reader's own town, and AP1 and AP3 (their own reading and Library, the companion, and
+# the Scripture agent's members' service). Take an id out here and in apps/reader-web/.env.faithnet to stop.
+ESTATE_IDS = "faithnet,ap1,ap3"
 AGENT_NAME = "seed-reader.workspace"
 A2A_CHAIN_ID = "34348"
 A2A_URL = "https://a2a.faithnet.io"

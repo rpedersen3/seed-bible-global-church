@@ -35,7 +35,7 @@ export const TOWN = {
   },
 } as const;
 
-export type EstateId = "faithnet" | "ap1";
+export type EstateId = "faithnet" | "ap1" | "ap3";
 
 export interface Estate {
   id: EstateId;
@@ -97,6 +97,25 @@ export const ALL_ESTATES: readonly Estate[] = [
     vaultMcp: "https://ap1-estate-vault.richardpedersen3.workers.dev",
     homeMcp: "https://ap1-estate-home-mcp.richardpedersen3.workers.dev",
     edge: "https://ap1-estate-edge.richardpedersen3.workers.dev",
+  },
+  // AP3, the estate of a third town (hn-town, chain 3436996), on the same terms as AP1. The Scripture agent has not
+  // been told whom to trust for its member credentials, so its members' service is not offered.
+  {
+    id: "ap3",
+    label: "AP3",
+    home: "https://ap3.agenticprimitives.net",
+    homeHost: "ap3.agenticprimitives.net",
+    chainId: 3436996,
+    enforcers: {
+      timestamp: "0x0Aec8202FBdDA9C2336b9D1aE876849F40f69160",
+      allowedMethods: "0xeb9835d78B765f6d065beb8F8DF68bfDF46F8c3d",
+      allowedTargets: "0x018CD3a6a1d129131441b062dfAB14F39508b349",
+    },
+    reach: "own",
+    a2a: "https://ap3-estate-runtime.richardpedersen3.workers.dev",
+    vaultMcp: "https://ap3-estate-vault.richardpedersen3.workers.dev",
+    homeMcp: "https://ap3-estate-home-mcp.richardpedersen3.workers.dev",
+    edge: "https://ap3-estate-edge.richardpedersen3.workers.dev",
   },
 ];
 

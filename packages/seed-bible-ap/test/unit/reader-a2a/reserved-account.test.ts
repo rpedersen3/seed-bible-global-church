@@ -28,6 +28,7 @@ import {
   type VaultEnv,
 } from "../../../apps/reader-a2a/src/skills/vault";
 import {
+  envFor,
   personFromToken,
   readerFromToken,
 } from "../../../apps/reader-a2a/src/session";
@@ -54,7 +55,7 @@ const reservedToken = () =>
   home.issueIdToken({ sub: ANNA, accountState: "reserved" });
 
 /** The Home's private gate as this workspace meets it: checks who signed, keeps versions, and can be told to stop. */
-function gate() {
+function gate(at = FAITHNET) {
   const kept = new Map<string, { revision: number; text: string }>();
   const state = {
     refuse: "",
@@ -106,8 +107,8 @@ function gate() {
       request["ref"] !== REF ||
       request["owner"] !== ANNA ||
       request["client_id"] !== READER_CLIENT_ID ||
-      request["iss"] !== FAITHNET.home ||
-      request["chainId"] !== FAITHNET.chainId
+      request["iss"] !== at.home ||
+      request["chainId"] !== at.chainId
     )
       return no("not_allowed", 403);
     if (state.refuse) return no(state.refuse, 403);
@@ -205,6 +206,50 @@ const graph = async (chapter: string) =>
   (await readBucket(await agentFor(env, ANNA), "highlights", chapter)).bucket[
     "@graph"
   ];
+
+it.each(["ap1", "ap3"] as const)(
+  "keeps the marks of a person of %s at their own Home, and asks Faithnet nothing",
+  async (id) => {
+    const estate = estateById(id)!;
+    const theirs = fakeHomeJwks(estate.home);
+    const own = gate(estate);
+    const faithnet = vi.fn(() => new Response(null, { status: 500 }));
+    const nothing = new Hono().all("*", faithnet);
+    installFakeNetwork({
+      [estate.homeHost]: theirs.app,
+      [new URL(estate.a2a).hostname]: own.routes,
+      "www.faithnet.me": nothing,
+      "a2a.faithnet.io": nothing,
+    });
+    env["ESTATE_IDS"] = "faithnet,ap1,ap3";
+    const token = await theirs.issueIdToken({
+      sub: ANNA,
+      accountState: "reserved",
+      chainId: estate.chainId,
+    });
+    const res = await at("/api/connect", token, {
+      reserved: { ref: REF, expires: soon() },
+    });
+    expect(await res.json()).toMatchObject({ ok: true, reserved: true });
+    expect(own.calls).toEqual(["list"]);
+    const agent = await agentFor(envFor(env as never, { estate: id }), ANNA);
+    await agent.run(
+      [
+        {
+          toolId: "library.file.save",
+          args: {
+            folder: "seed-bible/highlights",
+            name: "PHP.3.jsonld",
+            text: "{}",
+          },
+        },
+      ] as never,
+      ""
+    );
+    expect([...own.kept.keys()]).toEqual(["highlights/PHP.3.jsonld"]);
+    expect(faithnet).not.toHaveBeenCalled();
+  }
+);
 
 it("signs exactly what the Home's gate checks (value computed by ap-home's own code)", () => {
   expect(

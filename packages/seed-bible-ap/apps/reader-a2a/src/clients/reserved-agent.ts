@@ -45,7 +45,7 @@ export interface ReservedHome {
 }
 
 export const SET_UP_FIRST =
-  "Set up your account at Faithnet to use this. Your reading, highlights and notes work without it.";
+  "Set up your account at your Home to use this. Your reading, highlights and notes work without it.";
 export class RecordMoved extends WireRefusal {
   constructor() {
     super(409, "this changed on another device just now — try again");
