@@ -22,6 +22,7 @@ export const TOWN = {
     delegationManager: deployment.delegationManager,
     universalSignatureValidator: deployment.universalSignatureValidator,
     agentNameRegistry: deployment.agentNameRegistry,
+    agentNameUniversalResolver: deployment.agentNameUniversalResolver,
     agentNameResolver: deployment.agentNameResolver,
     agentProfileResolver: deployment.agentProfileResolver,
     enforcers: {

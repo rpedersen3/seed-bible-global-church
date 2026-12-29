@@ -116,3 +116,19 @@ export async function whoAmI(token: string): Promise<{
     error?: string;
   }>;
 }
+
+/** What state the signed-in person's account is in, or null when the workspace cannot say. */
+export interface AccountState {
+  state: "counterfactual" | "deployed" | "named";
+  name?: string | null;
+}
+export async function accountStateOf(
+  token: string
+): Promise<AccountState | null> {
+  const res = await fetch(`${A2A_BASE}/api/account-state`, {
+    headers: { authorization: `Bearer ${token}` },
+  }).catch(() => null);
+  return res?.ok
+    ? ((await res.json().catch(() => null)) as AccountState | null)
+    : null;
+}

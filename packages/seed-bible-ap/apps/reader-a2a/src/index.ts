@@ -1,4 +1,5 @@
 import { decodeJwt } from "jose";
+import { accountState } from "./routes/account";
 import { SET_UP_FIRST } from "./clients/reserved-agent";
 import { WireRefusal } from "./wires";
 import { joinSessionAsGuest } from "./skills/session";
@@ -607,6 +608,17 @@ app.get("/me", async (c) => {
     wire: await hasWire(envFor(c.env, reader), reader.agent),
     ...(reader.reserved ? { reserved: true } : {}),
   });
+});
+
+/** The signed-in person's own account, in one word and a name (the shield beside their picture). */
+app.get("/api/account-state", async (c) => {
+  const reader = await personFromToken(c.env, bearerOf(c.req.raw));
+  if (!reader || reader.via === "dev-stub")
+    return c.json({ ok: false, error: "no reader session" }, 401);
+  return c.json(
+    { ok: true, ...(await accountState(reader)) },
+    { headers: { "cache-control": "private, no-store" } }
+  );
 });
 
 /** Local dev only: the seed demo reader(s) the web app may sign in as. Empty unless DEV_STUB_SESSIONS = "1". */

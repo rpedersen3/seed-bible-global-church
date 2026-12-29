@@ -1,49 +1,55 @@
-// THE STATE OF THE PERSON'S ACCOUNT, beside their picture: reserved (counterfactual), deployed, or named. The same three
-// colours and shapes as at their Home, read from the token their Home signed at sign-in, so a change made at the Home
-// since then shows at the next sign-in.
+// THE STATE OF THE PERSON'S ACCOUNT, beside their picture: reserved (counterfactual), deployed, or named, in the same
+// three colours and shapes as at their Home. A reserved account is known from the sign-in itself; the other two are asked
+// of this reader's workspace once per sign-in. Until it answers nothing is shown, rather than a guess.
+import { useEffect, useState } from "preact/hooks";
+import { accountStateOf } from "../../api";
 import { useI18n } from "../../i18n";
 import type { ReaderSession } from "../../session";
 
-export type AccountState = "counterfactual" | "deployed" | "named";
-
-export function accountStateOf(
-  s: Pick<ReaderSession, "token" | "reserved" | "via">
-): AccountState | null {
-  if (s.via === "dev-stub") return null; // a dev reader has no Home and no account
-  if (s.reserved) return "counterfactual";
-  try {
-    const part = s.token.split(".")[1] ?? "";
-    const c = JSON.parse(
-      atob(part.replace(/-/g, "+").replace(/_/g, "/"))
-    ) as Record<string, unknown>;
-    if (c["account_state"] !== undefined) return "counterfactual";
-    // `agent_name` is the public name, or the profile name for someone with none: only the first ends in a name root.
-    return /^[a-z0-9][a-z0-9.-]*\.(me|agent)$/i.test(
-      String(c["agent_name"] ?? "")
-    )
-      ? "named"
-      : "deployed";
-  } catch {
-    return null;
-  }
-}
+type Account = NonNullable<Awaited<ReturnType<typeof accountStateOf>>>;
 
 export function AccountShield({ session }: { session: ReaderSession | null }) {
   const { t } = useI18n();
-  const state = session && accountStateOf(session);
-  if (!state) return null;
-  const words = {
-    counterfactual: t("account-state-reserved", {
-      defaultValue:
-        "Account: not deployed yet. Your address is reserved, and your marks are kept at your Home.",
-    }),
-    deployed: t("account-state-deployed", {
-      defaultValue: "Account: deployed. It has no public name.",
-    }),
-    named: t("account-state-named", {
-      defaultValue: "Account: deployed and named.",
-    }),
-  }[state];
+  const [asked, setAsked] = useState<{ token: string; is: Account | null }>();
+  const token =
+    session && !session.reserved && session.via !== "dev-stub"
+      ? session.token
+      : null;
+  useEffect(() => {
+    if (!token) return;
+    let here = true;
+    void accountStateOf(token).then((is) => {
+      if (here) setAsked({ token, is });
+    });
+    return () => {
+      here = false;
+    };
+  }, [token]);
+  const account: Account | null | undefined = session?.reserved
+    ? { state: "counterfactual" }
+    : token && asked?.token === token
+      ? asked.is
+      : null;
+  if (!account) return null;
+  const { state, name } = account;
+  const words =
+    state === "counterfactual"
+      ? t("account-state-reserved", {
+          defaultValue:
+            "Account: not deployed yet. Your address is reserved, and your marks are kept at your Home.",
+        })
+      : state === "named"
+        ? t("account-state-named", {
+            name: name ?? "",
+            defaultValue: "Account: deployed and named {{name}}.",
+          })
+        : name === null
+          ? t("account-state-unnamed", {
+              defaultValue: "Account: deployed. It has no public name.",
+            })
+          : t("account-state-deployed", {
+              defaultValue: "Account: deployed.",
+            });
   return (
     <span
       className={`sb-account-shield sb-account-shield-${state}`}
