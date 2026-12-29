@@ -1,6 +1,7 @@
 // YOUR HOME PROFILE IN THE READER: read from your Home (name and photo, nothing else), and a change proposed to your
 // Home — whose window saves it — then watched until the Home has it. A reader that has no read grant yet is told to
 // sign in again. Mocked at the boundary only: reader-a2a's replies.
+import { effect } from "@preact/signals";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createHomeProfile,
@@ -146,4 +147,21 @@ describe("when the browser blocks the Home's window", () => {
     expect(r.error).toMatch(/blocked your Home's window/);
     expect(hp.change.value).toBeNull();
   });
+});
+
+it("is asked once by an effect that loads it, however often it answers", async () => {
+  let asked = 0;
+  const p = createHomeProfile({
+    base: "https://reader.example",
+    bearer: () => "token",
+    homeOrigin: () => "https://home.example",
+    fetchImpl: (async () => {
+      asked++;
+      return Response.json({ ok: true, firstName: "", lastName: "" });
+    }) as unknown as typeof fetch,
+  });
+  const stop = effect(() => void p.load());
+  await new Promise((r) => setTimeout(r, 30));
+  stop();
+  expect(asked).toBe(1);
 });

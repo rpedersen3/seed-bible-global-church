@@ -80,7 +80,8 @@ export function createHomeProfile(deps: {
       status.value = "idle";
       return null;
     }
-    if (!value.value) status.value = "loading";
+    // peek: an effect that asks for a load must not run again because the load answered.
+    if (!value.peek()) status.value = "loading";
     const res = await f(`${deps.base}/api/home-profile`, {
       headers: { authorization: `Bearer ${token}` },
     }).catch(() => null);
