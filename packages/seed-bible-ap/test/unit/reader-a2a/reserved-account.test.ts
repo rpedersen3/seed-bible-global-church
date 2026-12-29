@@ -430,7 +430,24 @@ describe("after they set up the account", () => {
       "m1"
     );
     g.kept.set("highlights/PSA/23.jsonld", text);
-    await carryOver(env, ANNA);
+    // The page asks whether it is still going on; asking goes on with it.
+    const moving = async (token: string) => {
+      const waits: Promise<unknown>[] = [];
+      const res = await app.fetch(
+        new Request("https://reader.test/api/connect/moving", {
+          headers: { authorization: `Bearer ${token}` },
+        }),
+        env as never,
+        {
+          waitUntil: (p: Promise<unknown>) => void waits.push(p),
+          passThroughOnException: () => {},
+        } as never
+      );
+      await Promise.all(waits);
+      return res.json();
+    };
+    expect(await moving(full)).toEqual({ ok: true, moving: true });
+    expect(await moving(full)).toEqual({ ok: true, moving: false });
     expect(await carryRow(env, ANNA)).toBeNull();
     expect((await graph("JHN.3")).map((i) => i.aboutPassage).sort()).toEqual([
       "JHN.3.16",

@@ -36,7 +36,7 @@ import {
 import { createFaith } from "./faith/faith";
 
 const INVITE_KEY = "sbr.invite";
-import { A2A_BASE } from "../api";
+import { A2A_BASE, marksMoving } from "../api";
 import {
   createInvites,
   invitationsDone,
@@ -1045,6 +1045,28 @@ export function createReaderState(opts: ReaderStateOptions = {}) {
     };
     if (typeof document !== "undefined")
       document.addEventListener("visibilitychange", onBack);
+    // Someone who set up their account after using the reader without one: their marks move into their Library in the
+    // background. This page shows them when they have, and a move that was cut short goes on.
+    const stopMoving = effect(() => {
+      const s = session.value;
+      if (!s?.wire || s.via !== "home") return;
+      let here = true;
+      void (async () => {
+        let moved = false;
+        for (let i = 0; i < 10 && here && (await marksMoving(s.token)); i++) {
+          moved = true;
+          await new Promise((r) => setTimeout(r, 4000));
+        }
+        if (!moved || !here) return;
+        await buckets.resync();
+        void playlists.refresh();
+        void plans.refresh();
+        void profile.refresh();
+      })();
+      return () => {
+        here = false;
+      };
+    });
     // The reader's keys (state/chrome/keys.ts), on the selected tab.
     const onKey = (e: KeyboardEvent) => {
       const r = readingOf();
@@ -1105,6 +1127,7 @@ export function createReaderState(opts: ReaderStateOptions = {}) {
       bindRoute(readingOf),
       outbox.start(),
       presence.start(),
+      stopMoving,
       () =>
         typeof document !== "undefined" &&
         document.removeEventListener("visibilitychange", onBack),
