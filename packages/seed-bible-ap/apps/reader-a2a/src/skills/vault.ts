@@ -32,7 +32,9 @@ import type {
   BucketCacheNamespace,
   CachedBucket,
 } from "../rooms/BucketCache";
-import { WireRefusal, wireFor, type WireEnv } from "../wires";
+import { RecordMoved, ReservedAgent } from "../clients/reserved-agent";
+import { estateById } from "../../../../estate/faithnet";
+import { reservedFor, WireRefusal, wireFor, type WireEnv } from "../wires";
 import { keyOf } from "../session";
 
 export type VaultEnv = PersonAgentEnv &
@@ -166,6 +168,11 @@ export async function agentFor(
   reader: string
 ): Promise<PersonAgent> {
   const wire = await wireFor(env, reader);
+  const reserved = wire ? null : await reservedFor(env, reader);
+  if (reserved) {
+    const estate = estateById(env.READER_ESTATE ?? "faithnet")!;
+    return new ReservedAgent(env, reader, reserved, estate);
+  }
   if (!wire)
     throw new WireRefusal(
       409,
@@ -373,8 +380,21 @@ async function saveBucketAndManifest(
   return { file: saved.file, runRefs };
 }
 
+/** Another device saved the same document between this one's read and save: read it again and put this change on top. */
+async function onTopOfOthers<T>(change: () => Promise<T>): Promise<T> {
+  for (let tries = 1; ; tries++) {
+    try {
+      return await change();
+    } catch (e) {
+      if (!(e instanceof RecordMoved) || tries === 4) throw e;
+    }
+  }
+}
+
 /** One mark into the reader's Library, idempotent by opId. The chapter is the item's passage's. */
-export async function putMark(
+export const putMark = (...a: Parameters<typeof putMarkOnce>) =>
+  onTopOfOthers(() => putMarkOnce(...a));
+async function putMarkOnce(
   env: VaultEnv,
   reader: string,
   collection: Collection,
@@ -424,7 +444,9 @@ export async function putMark(
 }
 
 /** A device's bucket merged into the reader's at the item level (skill:seed/bucket-merge), then saved. */
-export async function mergeBucket(
+export const mergeBucket = (...a: Parameters<typeof mergeBucketOnce>) =>
+  onTopOfOthers(() => mergeBucketOnce(...a));
+async function mergeBucketOnce(
   env: VaultEnv,
   reader: string,
   collection: Collection,

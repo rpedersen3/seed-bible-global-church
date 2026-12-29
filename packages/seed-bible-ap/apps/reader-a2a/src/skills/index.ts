@@ -1,6 +1,8 @@
 // THE WORKSPACE'S SKILLS — one tool per capability the planner may choose, each the dotted id a SKILL.md in
 // ~/skills/skills/seed declares (`pins/skills.json` pins the digests). The act tools put the reader's marks into
 // THEIR Library over the wire they signed (skills/vault.ts); none of them writes as the workspace.
+import { ReservedAgent } from "../clients/reserved-agent";
+import { carryOver } from "./carry";
 import type { ToolSpec, ToolInvoker } from "@agenticprimitives/orchestration";
 import type { AdmittedPrincipal } from "@agenticprimitives/service-host";
 import { WireRefusal } from "../wires";
@@ -427,6 +429,9 @@ export function invokers(
       const reader = readerOf(asker);
       const collection = collectionOf(args.collection);
       const agent = await agentFor(deps.env, reader);
+      // What they kept before their account was set up goes on moving into the Library while they read.
+      if (!(agent instanceof ReservedAgent))
+        deps.defer?.(carryOver(deps.env, reader).catch(() => undefined));
       const { manifest } = await readManifest(agent, collection);
       return {
         collection,

@@ -29,7 +29,13 @@ export interface Reader {
   publicName?: string;
   estate: EstateId;
   via: "home" | "dev-stub";
+  /** Their Home says the account is not deployed yet (spec 471): their own marks work, what needs an account does not. */
+  reserved?: true;
 }
+
+/** Whether what addresses other people by a town account is for this person. */
+export const isFullMember = (p: Pick<Reader, "estate" | "reserved">) =>
+  !p.reserved && estateById(p.estate)?.reach === "all";
 
 const jwksCache = new Map<string, ReturnType<typeof createRemoteJWKSet>>();
 function jwks(url: string) {
@@ -74,7 +80,7 @@ export async function readerFromToken(
   token: string | null | undefined
 ): Promise<Reader | null> {
   const p = await personFromToken(env, token);
-  return p && estateById(p.estate)?.reach === "all" ? p : null;
+  return p && isFullMember(p) ? p : null;
 }
 
 /** The person a session token names, from ANY estate served here, or null. For the few routes that concern only the
@@ -121,6 +127,7 @@ export async function personFromToken(
         : {}),
       estate: estate.id,
       via: "home",
+      ...(payload["account_state"] !== undefined ? { reserved: true } : {}),
     };
   } catch {
     return null;

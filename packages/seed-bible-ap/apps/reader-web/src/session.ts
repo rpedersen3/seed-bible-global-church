@@ -71,8 +71,8 @@ export const OFFERED_ESTATES = servedEstates({
 export const homeOf = (s: Pick<ReaderSession, "estate"> | null) =>
   estateById(s?.estate) ?? estateById(DEFAULT_ESTATE)!;
 /** Whether the reader's town features (friends, sessions, publishing) are for this person. */
-export const isTownsPerson = (s: Pick<ReaderSession, "estate">) =>
-  homeOf(s).reach === "all";
+export const isTownsPerson = (s: Pick<ReaderSession, "estate" | "reserved">) =>
+  !s.reserved && homeOf(s).reach === "all";
 /** The relying delegate the Home registers for `seed-bible-reader` — set at client registration (an operator step). */
 const CONNECT_DELEGATE =
   (import.meta.env?.["VITE_CONNECT_DELEGATE"] as string | undefined) ?? "";
@@ -93,6 +93,8 @@ export interface ReaderSession {
   readonly via: "home" | "quick-connect" | "dev-stub";
   /** Whether reader-a2a now holds this reader's ask-as-me wire (their Library can be written as them). */
   readonly wire: boolean;
+  /** Their account is not on the network yet (spec 471): their Home keeps their marks; what needs an account waits. */
+  readonly reserved?: true;
   /** Why the wire is missing, in the Home's or the workspace's words — reading still works without it. */
   readonly wireNote?: string;
 }
@@ -228,7 +230,12 @@ async function exchange(
   authOrigin: string,
   code: string,
   codeVerifier: string
-): Promise<{ idToken: string; askDelegation?: Wire; delegation?: Wire }> {
+): Promise<{
+  idToken: string;
+  askDelegation?: Wire;
+  delegation?: Wire;
+  reservedAccess?: { ref: string; expires: number };
+}> {
   const base = authOrigin.replace(/\/$/, "");
   const r = (await fetch(`${base}/token`, {
     method: "POST",
@@ -245,12 +252,14 @@ async function exchange(
     error?: string;
     delegation?: Wire;
     askDelegation?: Wire;
+    reservedAccess?: { ref: string; expires: number };
   };
   if (!r.id_token) throw new Error(r.error || "the Home returned no id_token");
   return {
     idToken: r.id_token,
     ...(r.askDelegation ? { askDelegation: r.askDelegation } : {}),
     ...(r.delegation ? { delegation: r.delegation } : {}),
+    ...(r.reservedAccess ? { reservedAccess: r.reservedAccess } : {}),
   };
 }
 
@@ -275,13 +284,27 @@ async function handWire(
         "Your Home returned no permission for your agent to keep your reading record — reading still works.",
     };
   }
-  const out = await connectWire(token, wire);
+  const out = await connectWire(token, { delegation: wire });
   return out.ok
     ? { wire: true }
     : {
         wire: false,
         wireNote: `The reader could not keep your permission (${out.error ?? "refused"}) — reading still works.`,
       };
+}
+
+/** The same for someone whose account is not deployed. Without it nothing of theirs would be kept beyond this device, so
+ *  a failure is said and the sign-in is not. */
+async function handReserved(
+  token: string,
+  { ref, expires }: { ref: string; expires: number }
+): Promise<{ wire: false; reserved: true }> {
+  const out = await connectWire(token, { reserved: { ref, expires } });
+  if (!out.ok)
+    throw new Error(
+      `Faithnet signed you in, but your marks could not be reached (${out.error ?? "refused"}). Try again.`
+    );
+  return { wire: false, reserved: true };
 }
 
 /** The end of a Home sign-in: the code exchanged, the id_token verified, the wire handed to reader-a2a. */
@@ -311,7 +334,9 @@ export async function finish(
   // An `ask_with_login` client gets the wire beside the site grant (`askDelegation`); asking for the ask-as-me
   // TEMPLATE (as this reader does) makes the wire the sign-in's own delegation. reader-a2a checks either is this
   // reader's, for its key, before keeping it.
-  const handed = await handWire(ex.idToken, ex.askDelegation ?? ex.delegation);
+  const handed = ex.reservedAccess
+    ? await handReserved(ex.idToken, ex.reservedAccess)
+    : await handWire(ex.idToken, ex.askDelegation ?? ex.delegation);
   const s: ReaderSession = {
     token: ex.idToken,
     estate: estateId,

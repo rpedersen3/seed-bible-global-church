@@ -29,7 +29,8 @@ import {
   invokers,
   type SkillDeps,
 } from "./skills";
-import { envFor, type Reader } from "./session";
+import { envFor, isFullMember, type Reader } from "./session";
+import { SET_UP_FIRST } from "./clients/reserved-agent";
 import { WireRefusal } from "./wires";
 import type { VaultEnv } from "./skills/vault";
 import type { PlatformEnv } from "./clients/platform";
@@ -109,8 +110,7 @@ export function invokersFor(
   asker: AdmittedPrincipal,
   person: Reader | undefined
 ): Record<string, ToolInvoker> {
-  if (!person || estateById(person.estate)?.reach === "all")
-    return invokers(deps, asker);
+  if (!person || isFullMember(person)) return invokers(deps, asker);
   const all = invokers(
     { ...deps, env: envFor(deps.env, person) },
     { ...asker, agent: person.agent }
@@ -121,7 +121,10 @@ export function invokersFor(
       OWN_TOOLS.has(id)
         ? run
         : async () => {
-            throw new WireRefusal(403, NOT_HERE_YET);
+            throw new WireRefusal(
+              403,
+              person.reserved ? SET_UP_FIRST : NOT_HERE_YET
+            );
           },
     ])
   );

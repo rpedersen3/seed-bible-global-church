@@ -137,6 +137,69 @@ export async function keepWire(
     .run();
 }
 
+/** A permission for a person whose account is not deployed (clients/reserved-agent.ts), kept in the same row. */
+export async function reservedFor(
+  env: WireEnv,
+  reader: string
+): Promise<{ ref: string; expires: number } | null> {
+  const row = await db(env)
+    .prepare("SELECT wire_json FROM wires WHERE reader = ?")
+    .bind(keyOf(env, reader))
+    .first<{ wire_json: string }>();
+  try {
+    const r = (JSON.parse(row?.wire_json ?? "null") as { reserved?: unknown })
+      ?.reserved as { ref: string; expires: number } | undefined;
+    return r && r.expires * 1000 > Date.now() ? r : null;
+  } catch {
+    return null;
+  }
+}
+
+async function put(env: WireEnv, key: string, value: unknown) {
+  await db(env)
+    .prepare(
+      "INSERT INTO wires (reader, wire_json, connected_at) VALUES (?1, ?2, ?3) ON CONFLICT(reader) DO UPDATE SET wire_json = ?2, connected_at = ?3"
+    )
+    .bind(key, JSON.stringify(value), Date.now())
+    .run();
+}
+
+/** Keep it, and remember that there will be records to move when the account is deployed. The caller proved it works. */
+export async function keepReserved(
+  env: WireEnv,
+  reader: string,
+  reserved: { ref: string; expires: number }
+): Promise<void> {
+  await saveCarry(env, reader, { at: 0, done: [] });
+  await put(env, keyOf(env, reader), { reserved });
+}
+
+export interface CarryRow {
+  /** When a request last took this on (ms); 0 when nobody has. */
+  at: number;
+  done: string[];
+}
+const carryKey = (env: WireEnv, reader: string) =>
+  `carry:${keyOf(env, reader)}`;
+export async function carryRow(
+  env: WireEnv,
+  reader: string
+): Promise<CarryRow | null> {
+  const row = await db(env)
+    .prepare("SELECT wire_json FROM wires WHERE reader = ?")
+    .bind(carryKey(env, reader))
+    .first<{ wire_json: string }>();
+  return row ? (JSON.parse(row.wire_json) as CarryRow) : null;
+}
+export const saveCarry = (env: WireEnv, reader: string, row: CarryRow) =>
+  put(env, carryKey(env, reader), row);
+export async function clearCarry(env: WireEnv, reader: string) {
+  await db(env)
+    .prepare("DELETE FROM wires WHERE reader = ?")
+    .bind(carryKey(env, reader))
+    .run();
+}
+
 export async function dropWire(env: WireEnv, reader: string): Promise<void> {
   await db(env)
     .prepare("DELETE FROM wires WHERE reader = ?")

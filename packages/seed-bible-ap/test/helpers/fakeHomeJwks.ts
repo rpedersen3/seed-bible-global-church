@@ -35,6 +35,8 @@ export interface IdTokenClaims {
   name?: string;
   iss?: string;
   aud?: string;
+  /** Spec 471: `reserved` for an account that is not deployed. */
+  accountState?: string;
   /** Seconds since the epoch; an hour from now by default. */
   exp?: number;
 }
@@ -64,6 +66,7 @@ export function fakeHomeJwks(issuer = HOME_ISSUER): FakeHomeJwks {
       const now = Math.floor(Date.now() / 1000);
       return new SignJWT({
         ...(claims.name ? { name: claims.name } : {}),
+        ...(claims.accountState ? { account_state: claims.accountState } : {}),
         ...(claims.agentName ? { agent_name: claims.agentName } : {}),
         canonical_agent_id:
           claims.chainId === null

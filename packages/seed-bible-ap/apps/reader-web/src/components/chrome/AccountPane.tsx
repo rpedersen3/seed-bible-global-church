@@ -869,15 +869,20 @@ export function AccountCard({ state }: { state: ReaderState }) {
             </button>
           </p>
           <p className="sb-small">
-            {s.wire
-              ? t("account-wire-held", {
+            {s.reserved
+              ? t("account-reserved", {
                   defaultValue:
-                    "Your highlights, notes and bookmarks go to your Library through your own agent.",
+                    "Your highlights, notes, bookmarks and place are kept at your Faithnet Home and follow you to your other devices. Keep the sign-in you used: until your account is set up, losing it means losing them.",
                 })
-              : (s.wireNote ??
-                t("account-no-wire", {
-                  defaultValue: "No wire: your marks stay on this device.",
-                }))}
+              : s.wire
+                ? t("account-wire-held", {
+                    defaultValue:
+                      "Your highlights, notes and bookmarks go to your Library through your own agent.",
+                  })
+                : (s.wireNote ??
+                  t("account-no-wire", {
+                    defaultValue: "No wire: your marks stay on this device.",
+                  }))}
           </p>
           {state.sessionTrouble.value && (
             <p className="sb-small sb-pane-error">
@@ -914,11 +919,17 @@ export function AccountCard({ state }: { state: ReaderState }) {
           />
           {!isTownsPerson(s) && (
             <p className="sb-small sb-muted">
-              {t("account-other-town", {
-                town: TOWN.label,
-                defaultValue:
-                  "Friends, live sessions and publishing are for people whose Home is on {{town}}. Reading, your own marks and the companion work the same.",
-              })}
+              {s.reserved
+                ? t("account-reserved-more", {
+                    defaultValue:
+                      "Friends, live sessions and publishing need a full Faithnet account. To set one up, sign in again and choose “Set up a full account”. Your marks come with you.",
+                  })
+                : t("account-other-town", {
+                    town: TOWN.label,
+                    defaultValue:
+                      "Friends, live sessions and publishing are for people whose Home is on {{town}}. Reading, your own marks and the companion work the same.",
+                  })}
+              {s.reserved && <HomeSignInButton state={state} />}
             </p>
           )}
           <div className="sb-note-card-actions">

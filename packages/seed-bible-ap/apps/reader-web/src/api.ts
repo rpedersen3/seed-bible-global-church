@@ -77,7 +77,9 @@ export async function listDevReaders(): Promise<DevReader[]> {
 /** Hand the reader's ask-as-me wire to reader-a2a, which keeps it per person (only after their Home verified them). */
 export async function connectWire(
   token: string,
-  delegation: Record<string, unknown>
+  permission:
+    | { delegation: Record<string, unknown> }
+    | { reserved: { ref: string; expires: number } }
 ): Promise<{ ok: boolean; error?: string }> {
   const res = await fetch(`${A2A_BASE}/api/connect`, {
     method: "POST",
@@ -85,7 +87,7 @@ export async function connectWire(
       "content-type": "application/json",
       authorization: `Bearer ${token}`,
     },
-    body: JSON.stringify({ delegation }),
+    body: JSON.stringify(permission),
   }).catch(() => null);
   if (!res)
     return { ok: false, error: "the reader workspace could not be reached" };

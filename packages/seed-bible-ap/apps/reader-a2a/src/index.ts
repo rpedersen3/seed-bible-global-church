@@ -1,4 +1,5 @@
 import { decodeJwt } from "jose";
+import { SET_UP_FIRST } from "./clients/reserved-agent";
 import { WireRefusal } from "./wires";
 import { joinSessionAsGuest } from "./skills/session";
 // reader-a2a — the Seed Bible reader workspace agent (hello world). Browser → A2A → MCP, the same triad shape as
@@ -79,7 +80,9 @@ for (const path of TOWN_ONLY)
       (await personFromToken(c.env, token)) &&
       !(await readerFromToken(c.env, token))
     )
-      return c.json({ ok: false, code: "town_only", error: NOT_HERE_YET }, 403);
+      return (await personFromToken(c.env, token))?.reserved
+        ? c.json({ ok: false, code: "account_setup", error: SET_UP_FIRST }, 403)
+        : c.json({ ok: false, code: "town_only", error: NOT_HERE_YET }, 403);
     await next();
   });
 app.route("/", connectRoutes);
@@ -396,6 +399,12 @@ app.get("/api/home-profile", async (c) => {
       { ok: false, error: "sign in to see your Home profile" },
       401
     );
+  // Their Home shares its profile under a grant only a deployed account can give.
+  if (reader.reserved)
+    return c.json(
+      { ok: false, code: "account_setup", error: SET_UP_FIRST },
+      409
+    );
   const runtime = envFor(c.env, reader).A2A_URL;
   if (!runtime)
     return c.json({ ok: false, error: "A2A_URL is not configured" }, 503);
@@ -596,6 +605,7 @@ app.get("/me", async (c) => {
     ok: true,
     reader,
     wire: await hasWire(envFor(c.env, reader), reader.agent),
+    ...(reader.reserved ? { reserved: true } : {}),
   });
 });
 

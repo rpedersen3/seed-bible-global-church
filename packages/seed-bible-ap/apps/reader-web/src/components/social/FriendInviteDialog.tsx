@@ -106,11 +106,16 @@ export function FriendInviteDialog({ state }: { state: ReaderState }) {
         onClose={close}
       >
         <p className="sb-small">
-          {t("friends-other-town", {
-            town: TOWN.label,
-            defaultValue:
-              "Friends here are people whose Home is on {{town}}. Yours is in another town, so this is not available to you yet.",
-          })}
+          {s.reserved
+            ? t("friends-reserved", {
+                defaultValue:
+                  "Friends need a full Faithnet account. To set one up, sign in again and choose “Set up a full account”. Your marks come with you.",
+              })
+            : t("friends-other-town", {
+                town: TOWN.label,
+                defaultValue:
+                  "Friends here are people whose Home is on {{town}}. Yours is in another town, so this is not available to you yet.",
+              })}
         </p>
       </Frame>
     );

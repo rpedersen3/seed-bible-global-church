@@ -1794,7 +1794,10 @@
   "members-not-read": "That passage could not be read.",
   "members-compare": "Compare {{reference}}",
   "members-ask": "Ask my agent",
+  "account-reserved": "Your highlights, notes, bookmarks and place are kept at your Faithnet Home and follow you to your other devices. Keep the sign-in you used: until your account is set up, losing it means losing them.",
+  "account-reserved-more": "Friends, live sessions and publishing need a full Faithnet account. To set one up, sign in again and choose “Set up a full account”. Your marks come with you.",
   "account-other-town": "Friends, live sessions and publishing are for people whose Home is on {{town}}. Reading, your own marks and the companion work the same.",
   "which-home": "Where is your Home?",
+  "friends-reserved": "Friends need a full Faithnet account. To set one up, sign in again and choose “Set up a full account”. Your marks come with you.",
   "friends-other-town": "Friends here are people whose Home is on {{town}}. Yours is in another town, so this is not available to you yet."
 }

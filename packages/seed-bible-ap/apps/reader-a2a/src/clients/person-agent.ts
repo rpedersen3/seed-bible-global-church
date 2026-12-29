@@ -13,6 +13,7 @@ import {
 } from "@agenticprimitives/a2a/standard";
 import { sign as signRaw } from "viem/accounts";
 import type { Hex } from "viem";
+import { READER_CLIENT_ID } from "../../../../estate/faithnet";
 import { WireRefusal, type DelegationWire } from "../wires";
 
 export interface PersonAgentEnv {
@@ -48,13 +49,13 @@ export class PersonAgent {
   cache?: BucketCacheHandle;
   /** Whose shelf the remembered document ids are for (session.ts `keyOf`). */
   shelf: string;
-  private readonly key: Hex;
-  private readonly origin: string;
+  protected readonly key: Hex;
+  protected readonly origin: string;
 
   constructor(
     env: PersonAgentEnv,
     readonly reader: string,
-    private readonly wire: DelegationWire,
+    private readonly wire: DelegationWire | null,
     fetchImpl: typeof fetch = fetch
   ) {
     if (!env.READER_ASK_PRIVATE_KEY)
@@ -65,10 +66,61 @@ export class PersonAgent {
     this.origin = env.A2A_URL.replace(/\/+$/, "");
     this.fetch = (input, init) => fetchImpl(input, init);
   }
-  private readonly fetch: (
+  protected readonly fetch: (
     input: RequestInfo | URL,
     init?: RequestInit
   ) => Promise<Response>;
+
+  /** This exact body, asked as the reader: their wire and this workspace's key over it. */
+  private async assertion(raw: string): Promise<string> {
+    if (!this.wire)
+      throw new WireRefusal(409, "the reader's account is not set up");
+    const base: Omit<CallerAssertionV1, "signature"> = {
+      agent: this.reader,
+      method: STANDARD_SURFACE_SKILL,
+      bodyHash: requestBodyHash(raw),
+      issuedAt: Math.floor(Date.now() / 1000),
+      audience: new URL(this.origin).origin,
+    };
+    const sig = await signRaw({
+      hash: callerAssertionDigest(base),
+      privateKey: this.key,
+      to: "hex",
+    });
+    const assertion: CallerAssertionV1 = {
+      ...base,
+      signature: wrapSessionSignature(this.wire as never, sig),
+    };
+    return sessionAuthorizationHeader(assertion);
+  }
+
+  /** What this reader kept at their Home before their account was deployed (skills/carry.ts). Reads only. */
+  async kept<T>(
+    command: { op: "list" } | { op: "read"; name: string }
+  ): Promise<T> {
+    const raw = JSON.stringify({
+      client_id: READER_CLIENT_ID,
+      command,
+      nonce: crypto.randomUUID(),
+    });
+    const res = await this.fetch(`${this.origin}/app-access/carry`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: await this.assertion(raw),
+      },
+      body: raw,
+    }).catch(() => null);
+    const out = (await res?.json().catch(() => null)) as
+      | (T & { ok?: boolean; error?: string })
+      | null;
+    if (!res?.ok || !out?.ok)
+      throw new WireRefusal(
+        res?.status ?? 502,
+        `your Home did not hand over your earlier marks (${out?.error ?? "unreachable"})`
+      );
+    return out;
+  }
 
   /** ONE supplied plan at the reader's agent, as them. The first step's result, or a refusal in their agent's words. */
   async run<T>(
@@ -100,28 +152,13 @@ export class PersonAgent {
         ? { background: true }
         : {}),
     });
-    const base: Omit<CallerAssertionV1, "signature"> = {
-      agent: this.reader,
-      method: STANDARD_SURFACE_SKILL,
-      bodyHash: requestBodyHash(raw),
-      issuedAt: Math.floor(Date.now() / 1000),
-      audience: new URL(this.origin).origin,
-    };
-    const sig = await signRaw({
-      hash: callerAssertionDigest(base),
-      privateKey: this.key,
-      to: "hex",
-    });
-    const assertion: CallerAssertionV1 = {
-      ...base,
-      signature: wrapSessionSignature(this.wire as never, sig),
-    };
+    const authorization = await this.assertion(raw);
     const res = await this.fetch(`${this.origin}/harness/ask`, {
       method: "POST",
       headers: {
         "content-type": "application/json",
         accept: "application/json",
-        authorization: sessionAuthorizationHeader(assertion),
+        authorization,
       },
       body: raw,
     }).catch((e: unknown) => {
