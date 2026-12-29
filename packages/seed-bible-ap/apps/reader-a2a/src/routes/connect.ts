@@ -67,7 +67,11 @@ connectRoutes.post("/api/connect", async (c) => {
     return c.json({ ok: false, error: "delegation required" }, 400);
   try {
     await keepWire(env, reader.agent, body.delegation);
-    const carried = carryOver(env, reader.agent).catch(() => undefined);
+    const carried = carryOver(env, reader.agent).catch((e: unknown) =>
+      console.warn(
+        `[carry] waits for the next visit: ${e instanceof WireRefusal ? `${e.status} ${e.message}` : "error"}`
+      )
+    );
     try {
       c.executionCtx.waitUntil(carried);
     } catch {

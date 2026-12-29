@@ -1,5 +1,9 @@
 // A PERSON WHOSE ACCOUNT IS NOT DEPLOYED (agenticprimitives spec 471), at this workspace's own door: what they keep and
 // read back, what stops at once, what needs an account, and that nothing is lost when they set one up.
+import {
+  parseSessionAuthorization,
+  requestBodyHash,
+} from "@agenticprimitives/a2a/standard";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("agents", () => import("../../helpers/fakeAgentsSdk"));
@@ -117,13 +121,25 @@ function gate() {
       !state.deployed
     )
       return no("unavailable", 503);
-    const command = ((await c.req.json()) as { command: { name?: string } })
-      .command;
+    // As the real one does: the assertion is for this method, over this exact body.
+    const raw = await c.req.text();
+    const said = parseSessionAuthorization(c.req.header("authorization")!);
+    const body = JSON.parse(raw) as {
+      method?: string;
+      command: { name?: string };
+    };
+    if (
+      !said ||
+      said.method !== body.method ||
+      said.bodyHash !== requestBodyHash(raw)
+    )
+      return no("the app delegation did not verify", 401);
+    const command = body.command;
     if (command.name && command.name === state.unreadable)
       return no("unavailable", 503);
     return c.json({
       ok: true,
-      ...answer(((await c.req.json()) as { command: never }).command),
+      ...answer(command as never),
     });
   });
   return { kept, state, calls, routes };

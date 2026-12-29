@@ -99,6 +99,8 @@ export class PersonAgent {
     command: { op: "list" } | { op: "read"; name: string }
   ): Promise<T> {
     const raw = JSON.stringify({
+      // What the assertion says it is for; their Home refuses a body that does not say the same.
+      method: STANDARD_SURFACE_SKILL,
       client_id: READER_CLIENT_ID,
       command,
       nonce: crypto.randomUUID(),
