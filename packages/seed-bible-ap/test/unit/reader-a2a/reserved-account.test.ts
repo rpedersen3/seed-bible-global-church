@@ -52,7 +52,12 @@ const reservedToken = () =>
 /** The Home's private gate as this workspace meets it: checks who signed, keeps versions, and can be told to stop. */
 function gate() {
   const kept = new Map<string, { revision: number; text: string }>();
-  const state = { refuse: "", deployed: false, beforeSave: () => {} };
+  const state = {
+    refuse: "",
+    deployed: false,
+    unreadable: "",
+    beforeSave: () => {},
+  };
   const calls: string[] = [];
   const answer = (command: {
     op: string;
@@ -111,6 +116,10 @@ function gate() {
       !/^A2A-Session /.test(c.req.header("authorization") ?? "") ||
       !state.deployed
     )
+      return no("unavailable", 503);
+    const command = ((await c.req.json()) as { command: { name?: string } })
+      .command;
+    if (command.name && command.name === state.unreadable)
       return no("unavailable", 503);
     return c.json({
       ok: true,
@@ -390,7 +399,7 @@ describe("after they set up the account", () => {
       200
     );
     await vi.waitFor(async () =>
-      expect((await carryRow(env, ANNA))?.at).toBe(0)
+      expect((await carryRow(env, ANNA))!.done).toContain("plans/p1.jsonld")
     );
     expect((await carryRow(env, ANNA))!.done).not.toContain(
       "highlights/PSA/23.jsonld"
@@ -429,6 +438,42 @@ describe("after they set up the account", () => {
     const before = g.calls.length;
     await carryOver(env, ANNA);
     expect(g.calls.length).toBe(before);
+  });
+
+  it("a mark made while the old ones are moving, and the moving itself, both stay; an unreadable one holds up nothing", async () => {
+    await connect();
+    const bookmark = () =>
+      mark("JHN.3.1", { "@type": "seed:Bookmark", bookmarkName: "Here" });
+    await putMark(env, ANNA, "bookmarks", bookmark());
+    for (const c of ["GEN.1.1", "JHN.3.16", "PSA.23.1", "ROM.8.1"])
+      await putMark(env, ANNA, "highlights", mark(c));
+    g.state.deployed = true;
+    g.state.unreadable = "highlights/GEN/1.jsonld";
+    const { keepWire } = await import("../../../apps/reader-a2a/src/wires");
+    const wire = await syntheticAskAsMeWire({ reader: ANNA, askKey: APP });
+    await keepWire(env, ANNA, wire);
+    await Promise.all([
+      carryOver(env, ANNA),
+      carryOver(env, ANNA),
+      putMark(env, ANNA, "bookmarks", bookmark()),
+      putMark(env, ANNA, "highlights", mark("JHN.3.17")),
+      putMark(env, ANNA, "highlights", mark("ACT.2.1")),
+    ]);
+    const agent = await agentFor(env, ANNA);
+    expect(
+      (await readBucket(agent, "bookmarks")).bucket["@graph"]
+    ).toHaveLength(2);
+    expect(await graph("JHN.3")).toHaveLength(2);
+    expect(
+      Object.keys(
+        (await readManifest(agent, "highlights")).manifest.buckets
+      ).sort()
+    ).toEqual(["ACT.2", "JHN.3", "PSA.23", "ROM.8"]);
+    expect(await carryRow(env, ANNA)).not.toBeNull();
+    g.state.unreadable = "";
+    await carryOver(env, ANNA);
+    expect(await graph("GEN.1")).toHaveLength(1);
+    expect(await carryRow(env, ANNA)).toBeNull();
   });
 
   it("someone who never used it before that has nothing to move and asks nothing", async () => {

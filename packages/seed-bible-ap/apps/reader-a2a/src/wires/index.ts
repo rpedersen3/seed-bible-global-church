@@ -170,13 +170,11 @@ export async function keepReserved(
   reader: string,
   reserved: { ref: string; expires: number }
 ): Promise<void> {
-  await saveCarry(env, reader, { at: 0, done: [] });
+  await saveCarry(env, reader, { done: [] });
   await put(env, keyOf(env, reader), { reserved });
 }
 
 export interface CarryRow {
-  /** When a request last took this on (ms); 0 when nobody has. */
-  at: number;
   done: string[];
 }
 const carryKey = (env: WireEnv, reader: string) =>

@@ -32,14 +32,34 @@ export interface BucketCacheHandle {
   drop(key: string): Promise<void>;
 }
 
+/** WHO IS CHANGING WHAT — a change is read, merged and saved, and the Library does not check that nothing moved in
+ *  between, so two at once would lose one. One change at a time holds a key; a holder that died lets go by itself. */
+export class Leases {
+  private readonly held = new Map<string, { by: string; until: number }>();
+  take(key: string, by: string, ms: number): boolean {
+    const now = Date.now();
+    const h = this.held.get(key);
+    if (h && h.by !== by && h.until > now) return false;
+    this.held.set(key, { by, until: now + ms });
+    return true;
+  }
+  give(key: string, by: string) {
+    if (this.held.get(key)?.by === by) this.held.delete(key);
+  }
+}
+
 export class BucketCache {
   constructor(private readonly state: CacheState) {}
+  // In memory: there is one object per reader, and it stays up while anyone is waiting on it.
+  private readonly leases = new Leases();
 
   async fetch(req: Request): Promise<Response> {
     const body = (await req.json().catch(() => ({}))) as {
       op?: string;
       key?: string;
       entry?: CachedBucket;
+      by?: string;
+      ms?: number;
     };
     const key = String(body.key ?? "");
     if (!key)
@@ -56,12 +76,21 @@ export class BucketCache {
       await this.state.storage.put(key, body.entry);
       return Response.json({ ok: true });
     }
+    if (body.op === "take" && body.by && body.ms)
+      return Response.json({
+        ok: true,
+        taken: this.leases.take(key, body.by, body.ms),
+      });
+    if (body.op === "give" && body.by) {
+      this.leases.give(key, body.by);
+      return Response.json({ ok: true });
+    }
     if (body.op === "delete") {
       await this.state.storage.delete(key);
       return Response.json({ ok: true });
     }
     return Response.json(
-      { ok: false, error: "op must be get, put or delete" },
+      { ok: false, error: "op must be get, put, delete, take or give" },
       { status: 400 }
     );
   }

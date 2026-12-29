@@ -27,6 +27,7 @@ import {
 } from "../../../../lib/library-client";
 import { BucketItem } from "../../../../lib/seed-schema";
 import { PersonAgent, type PersonAgentEnv } from "../clients/person-agent";
+import { Leases } from "../rooms/BucketCache";
 import type {
   BucketCacheHandle,
   BucketCacheNamespace,
@@ -78,6 +79,51 @@ function bucketCacheFor(
       await call({ op: "delete", key }).catch(() => undefined);
     },
   };
+}
+
+/** A workspace with no cache object (a test, local dev) is one process, so its own memory is enough. */
+const here = new Leases();
+const LEASE_MS = 40_000;
+const WAIT_MS = 20_000;
+
+/** Run `work` while nothing else changes `key` for this reader; `null` when `wait` is false and someone else is. */
+export async function alone<T>(
+  env: VaultEnv,
+  reader: string,
+  key: string,
+  work: () => Promise<T>,
+  { wait = true, ms = LEASE_MS } = {}
+): Promise<T | null> {
+  const by = crypto.randomUUID();
+  const shelf = keyOf(env, reader);
+  const ns = env.BUCKET_CACHE;
+  const stub = ns?.get(ns.idFromName(shelf) as never);
+  const call = async (op: "take" | "give") => {
+    if (!stub)
+      return op === "take"
+        ? here.take(`${shelf} ${key}`, by, ms)
+        : here.give(`${shelf} ${key}`, by);
+    const res = await stub.fetch("https://bucket-cache/", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ op, key, by, ms }),
+    });
+    return ((await res.json()) as { taken?: boolean }).taken === true;
+  };
+  for (const end = Date.now() + WAIT_MS; !(await call("take")); ) {
+    if (!wait) return null;
+    if (Date.now() > end)
+      throw new WireRefusal(
+        429,
+        "another change of yours is still being saved — this one is sent again shortly"
+      );
+    await new Promise((r) => setTimeout(r, 150));
+  }
+  try {
+    return await work();
+  } finally {
+    await Promise.resolve(call("give")).catch(() => undefined);
+  }
 }
 
 /** Work that may finish after the reply (the Worker's waitUntil); without it the work is awaited. */
@@ -326,6 +372,7 @@ async function saveDoc(
 
 /** Save a bucket (by id when it exists) and then the manifest, bucket first so the manifest never names a version that does not exist. */
 async function saveBucketAndManifest(
+  env: VaultEnv,
   agent: PersonAgent,
   collection: Collection,
   chapterRef: string | undefined,
@@ -375,10 +422,26 @@ async function saveBucketAndManifest(
   // reader uses, and its read and save queued for the Library index beside the reader's next mark. Only a bucket's
   // first save is noted.
   if (existing?.id) return { file: saved.file, runRefs };
-  if (defer) defer(updateManifest().catch(() => {}));
-  else await updateManifest();
+  // One at a time: two first saves at once would each write the list without the other's bucket.
+  const listed = alone(
+    env,
+    agent.reader,
+    `lock:manifest:${collection}`,
+    updateManifest
+  );
+  if (defer) defer(listed.catch(() => {}));
+  else await listed;
   return { file: saved.file, runRefs };
 }
+
+/** One name per bucket document, however its passage was written. */
+const bucketLock = (collection: Collection, passage: unknown) => {
+  try {
+    return `lock:${bucketKey(collection, passage as string | undefined)}:${collection}`;
+  } catch {
+    return `lock:${collection}`; // not a passage: refused where it is read
+  }
+};
 
 /** Another device saved the same document between this one's read and save: read it again and put this change on top. */
 async function onTopOfOthers<T>(change: () => Promise<T>): Promise<T> {
@@ -392,8 +455,16 @@ async function onTopOfOthers<T>(change: () => Promise<T>): Promise<T> {
 }
 
 /** One mark into the reader's Library, idempotent by opId. The chapter is the item's passage's. */
-export const putMark = (...a: Parameters<typeof putMarkOnce>) =>
-  onTopOfOthers(() => putMarkOnce(...a));
+export async function putMark(
+  ...a: Parameters<typeof putMarkOnce>
+): Promise<PutReceipt> {
+  const [env, reader, collection, raw] = a;
+  const passage = (raw as { aboutPassage?: unknown } | null)?.aboutPassage;
+  const key = bucketLock(collection, passage);
+  return (await alone(env, reader, key, () =>
+    onTopOfOthers(() => putMarkOnce(...a))
+  ))!;
+}
 async function putMarkOnce(
   env: VaultEnv,
   reader: string,
@@ -425,6 +496,7 @@ async function putMarkOnce(
       runRefs: current.runRef ? [current.runRef] : [],
     };
   const saved = await saveBucketAndManifest(
+    env,
     agent,
     collection,
     chapterRef,
@@ -444,8 +516,12 @@ async function putMarkOnce(
 }
 
 /** A device's bucket merged into the reader's at the item level (skill:seed/bucket-merge), then saved. */
-export const mergeBucket = (...a: Parameters<typeof mergeBucketOnce>) =>
-  onTopOfOthers(() => mergeBucketOnce(...a));
+export async function mergeBucket(...a: Parameters<typeof mergeBucketOnce>) {
+  const [env, reader, collection, chapterRef] = a;
+  return (await alone(env, reader, bucketLock(collection, chapterRef), () =>
+    onTopOfOthers(() => mergeBucketOnce(...a))
+  ))!;
+}
 async function mergeBucketOnce(
   env: VaultEnv,
   reader: string,
@@ -482,6 +558,7 @@ async function mergeBucketOnce(
       runRefs: current.runRef ? [current.runRef] : [],
     };
   const saved = await saveBucketAndManifest(
+    env,
     agent,
     collection,
     chapterRef,

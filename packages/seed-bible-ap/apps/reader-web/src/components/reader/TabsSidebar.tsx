@@ -9,6 +9,7 @@ import { SettingsIcon } from "../chrome/seedIcons";
 import { useState } from "preact/hooks";
 import type { ReaderState } from "../../state";
 import { useI18n } from "../../i18n";
+import { AccountShield } from "../chrome/AccountShield";
 import { Avatar } from "../chrome/ConnectedChip";
 import { SettingsView } from "../chrome/SettingsView";
 import { MenuButton, MenuItem } from "../chrome/ContextMenu";
@@ -544,41 +545,46 @@ export function TabsSidebar({ state }: { state: ReaderState }) {
         </button>
         {/* The old reader's profile circle: your picture (or the account icon) opens Profile; changes still to send
             are a count on its corner. */}
-        <button
-          type="button"
-          className={`sb-sidebar-self-avatar sb-sidebar-profile-button${state.session.value ? " sb-sidebar-profile-button-in" : ""}${state.ui.pane.value === "profile" ? " sb-sidebar-icon-button-selected" : ""}`}
-          aria-label={
-            state.session.value
-              ? t("open-profile-named", {
-                  name:
-                    state.profile.mine.value?.displayName ||
-                    state.session.value.name ||
-                    "",
-                  defaultValue: "Open profile ({{name}})",
-                })
-              : t("open-profile", { defaultValue: "Open profile" })
-          }
-          title={t("profile", { defaultValue: "Profile" })}
-          onClick={() =>
-            (state.ui.pane.value =
-              state.ui.pane.value === "profile" ? "none" : "profile")
-          }
-        >
-          {state.session.value ? (
-            <Avatar state={state} />
-          ) : (
-            // seedbible.org's signed-out circle (its SelfAvatarButton's generic avatar).
-            <span className="sb-tab-user-icon sb-tab-user-icon-generic">
-              <span className="material-symbols-outlined">account_circle</span>
-            </span>
-          )}
-          {/* Changes waiting to send — only someone signed in has anywhere to send them. */}
-          {!!state.session.value && state.outbox.pending.value > 0 && (
-            <span className="sb-reader-toolbar-unread-indicator">
-              {state.outbox.pending.value}
-            </span>
-          )}
-        </button>
+        <span className="sb-sidebar-self">
+          <button
+            type="button"
+            className={`sb-sidebar-self-avatar sb-sidebar-profile-button${state.session.value ? " sb-sidebar-profile-button-in" : ""}${state.ui.pane.value === "profile" ? " sb-sidebar-icon-button-selected" : ""}`}
+            aria-label={
+              state.session.value
+                ? t("open-profile-named", {
+                    name:
+                      state.profile.mine.value?.displayName ||
+                      state.session.value.name ||
+                      "",
+                    defaultValue: "Open profile ({{name}})",
+                  })
+                : t("open-profile", { defaultValue: "Open profile" })
+            }
+            title={t("profile", { defaultValue: "Profile" })}
+            onClick={() =>
+              (state.ui.pane.value =
+                state.ui.pane.value === "profile" ? "none" : "profile")
+            }
+          >
+            {state.session.value ? (
+              <Avatar state={state} />
+            ) : (
+              // seedbible.org's signed-out circle (its SelfAvatarButton's generic avatar).
+              <span className="sb-tab-user-icon sb-tab-user-icon-generic">
+                <span className="material-symbols-outlined">
+                  account_circle
+                </span>
+              </span>
+            )}
+            {/* Changes waiting to send — only someone signed in has anywhere to send them. */}
+            {!!state.session.value && state.outbox.pending.value > 0 && (
+              <span className="sb-reader-toolbar-unread-indicator">
+                {state.outbox.pending.value}
+              </span>
+            )}
+          </button>
+          <AccountShield session={state.session.value} />
+        </span>
       </div>
     </aside>
   );

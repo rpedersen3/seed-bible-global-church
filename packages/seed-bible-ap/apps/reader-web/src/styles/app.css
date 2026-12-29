@@ -1284,6 +1284,38 @@ html[data-sb-line="loose"] .sb-bible-reader {
   width: 1.75rem;
   height: 1.75rem;
 }
+/* The picture, then the shield saying what state the account is in (the Home's own three colours). */
+.sb-sidebar-self {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+.sb-sidebar-bottom-actions-collapsed .sb-sidebar-self {
+  flex-direction: column;
+}
+.sb-account-shield {
+  display: inline-flex;
+  flex: none;
+}
+.sb-account-shield-counterfactual {
+  stroke: #b45309;
+  fill: #fef3c7;
+}
+.sb-account-shield-counterfactual .sb-account-shield-body {
+  stroke-dasharray: 3 3;
+}
+.sb-account-shield-deployed {
+  stroke: #1d4ed8;
+  fill: #3b82f6;
+}
+.sb-account-shield-named {
+  stroke: #166534;
+  fill: #16a34a;
+}
+.sb-account-shield-mark {
+  stroke: #fff;
+  fill: none;
+}
 /* The old reader's bottom row: ⚙ Settings, then who is connected taking the rest. */
 .sb-sidebar-footer.sb-sidebar-bottom-actions:not(
     .sb-sidebar-bottom-actions-collapsed

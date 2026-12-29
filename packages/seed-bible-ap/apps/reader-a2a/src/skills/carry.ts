@@ -11,7 +11,7 @@ import {
 import { WireRefusal } from "../wires";
 import { carryRow, clearCarry, saveCarry } from "../wires";
 import type { RecordReply } from "../clients/reserved-agent";
-import { agentFor, mergeBucket, type VaultEnv } from "./vault";
+import { agentFor, alone, mergeBucket, type VaultEnv } from "./vault";
 
 const COLLECTIONS: ReadonlySet<string> = new Set([
   "highlights",
@@ -21,50 +21,44 @@ const COLLECTIONS: ReadonlySet<string> = new Set([
   "progress",
   "history",
 ] satisfies Collection[]);
-/** Another request may be carrying the same person's records. It is left alone for this long. */
-const CLAIM_MS = 60_000;
 /** A Worker keeps going for about half a minute after its reply; the next visit goes on from there. */
 const WORK_MS = 25_000;
 
 export async function carryOver(env: VaultEnv, reader: string): Promise<void> {
+  if (!(await carryRow(env, reader))) return;
+  // One request at a time moves a person's records; another that comes by leaves it to the first.
+  await alone(env, reader, "lock:carry", () => carry(env, reader), {
+    wait: false,
+    ms: 60_000,
+  });
+}
+
+async function carry(env: VaultEnv, reader: string): Promise<void> {
   const row = await carryRow(env, reader);
+  if (!row) return;
   const started = Date.now();
-  if (!row || started - row.at < CLAIM_MS) return;
   const done = new Set(row.done);
-  const keep = (at: number) => saveCarry(env, reader, { at, done: [...done] });
-  await keep(started);
   const agent = await agentFor(env, reader);
+  const { records = [] } = await agent.kept<RecordReply>({ op: "list" });
   let left = false;
-  try {
-    const { records = [] } = await agent.kept<RecordReply>({ op: "list" });
-    for (const { name } of records) {
-      if (done.has(name)) continue;
-      if (Date.now() - started > WORK_MS) {
-        left = true;
-        break;
-      }
+  for (const { name } of records) {
+    if (done.has(name)) continue;
+    if (Date.now() - started > WORK_MS) return;
+    try {
       const { record } = await agent.kept<RecordReply>({ op: "read", name });
-      if (record?.text) {
-        try {
-          await carryOne(env, reader, name, record.text);
-        } catch (e) {
-          // Still at their Home, and tried again at the next visit. One document never holds up the others.
-          console.warn(
-            `[carry] one record waits: ${e instanceof WireRefusal ? e.status : "error"}`
-          );
-          left = true;
-          continue;
-        }
-      }
-      done.add(name);
-      await keep(started);
+      if (record?.text) await carryOne(env, reader, name, record.text);
+    } catch (e) {
+      // Still at their Home, and tried again at the next visit. One document never holds up the others.
+      console.warn(
+        `[carry] one record waits: ${e instanceof WireRefusal ? e.status : "error"}`
+      );
+      left = true;
+      continue;
     }
-  } catch (e) {
-    await keep(0);
-    throw e;
+    done.add(name);
+    await saveCarry(env, reader, { done: [...done] });
   }
-  if (left) await keep(0);
-  else await clearCarry(env, reader);
+  if (!left) await clearCarry(env, reader);
 }
 
 async function carryOne(
