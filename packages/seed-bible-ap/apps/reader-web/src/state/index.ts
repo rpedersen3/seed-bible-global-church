@@ -251,6 +251,7 @@ export function createReaderState(opts: ReaderStateOptions = {}) {
       return s && s.via !== "dev-stub" ? s.token : null;
     },
     homeOrigin: () => homeOf(session.value).home,
+    reserved: () => !!session.value?.reserved,
   });
   const scriptureMembers = createScriptureMembers({
     base: A2A_BASE,

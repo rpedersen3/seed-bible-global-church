@@ -74,6 +74,26 @@ function home(initial: Held | "no_grant", opts: { blocked?: boolean } = {}) {
 afterEach(() => vi.useRealTimers());
 
 describe("your Home profile in the reader", () => {
+  it("an account that is not deployed: saved at once, with no window", async () => {
+    const openWindow = vi.fn(() => null);
+    const kept = { firstName: "Ruth", lastName: "", about: "", photo: PHOTO };
+    const hp = createHomeProfile({
+      base: "https://reader-a2a.test",
+      bearer: () => "id-token",
+      homeOrigin: () => "https://home.test",
+      reserved: () => true,
+      openWindow,
+      fetchImpl: (async () =>
+        Response.json({ ok: true, saved: true, ...kept })) as typeof fetch,
+    });
+    expect(await hp.propose({ firstName: "Ruth", photo: PHOTO })).toEqual({
+      ok: true,
+    });
+    expect(openWindow).not.toHaveBeenCalled();
+    expect(hp.value.value).toEqual(kept);
+    expect(hp.change.value).toEqual({ state: "saved" });
+  });
+
   it("shows the Home's name and photo", async () => {
     const { hp } = home({
       firstName: "Ruth",

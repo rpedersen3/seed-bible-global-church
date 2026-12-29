@@ -1130,6 +1130,8 @@
   "last-name": "Last name",
   "profile-home-no-grant": "Sign in again to show your Home profile here — your name and photo come from your Home.",
   "profile-home-not-saved": "Your name and photo were not changed — your Home's window was closed without saving.",
+  "profile-reserved-note": "Your name, photo and line about you in Seed Bible. They are kept at your Home.",
+  "profile-reserved-saved": "✓ Saved",
   "profile-home-note": "Your name, photo and line about you are your Home profile: the same in every app you let read it. Save opens a small window from your Home to save the change there.",
   "profile-home-saved": "✓ Saved to your Home profile",
   "profile-home-waiting": "A small window opened from your Home. Tap “Save to my profile” there.",

@@ -96,6 +96,24 @@ const asDataUrl = (f: Blob) =>
     r.readAsDataURL(f);
   });
 
+/** What a Home keeps in one of this reader's records, for an account that is not deployed (reader-a2a reserved-profile). */
+const RESERVED_PHOTO_MAX = 28_000;
+/** The cropped photo as a JPEG small enough to keep: quality goes down only as far as it must. */
+async function smallPhoto(f: Blob): Promise<string> {
+  let url = await asDataUrl(f);
+  if (url.length <= RESERVED_PHOTO_MAX) return url;
+  const img = await createImageBitmap(f);
+  const c = document.createElement("canvas");
+  c.width = img.width;
+  c.height = img.height;
+  c.getContext("2d")!.drawImage(img, 0, 0);
+  for (const q of [0.7, 0.55, 0.4, 0.25]) {
+    url = c.toDataURL("image/jpeg", q);
+    if (url.length <= RESERVED_PHOTO_MAX) break;
+  }
+  return url;
+}
+
 export function ProfileCard({ state }: { state: ReaderState }) {
   const { t } = useI18n();
   const p = state.profile.mine.value;
@@ -103,6 +121,7 @@ export function ProfileCard({ state }: { state: ReaderState }) {
   const home = state.session.value ? state.homeProfile.value.value : null;
   const homeStatus = state.homeProfile.status.value;
   const fromHome = !!state.session.value;
+  const reserved = !!state.session.value?.reserved;
   const [name, setName] = useState(p?.displayName ?? "");
   const [first, setFirst] = useState(home?.firstName ?? "");
   const [last, setLast] = useState(home?.lastName ?? "");
@@ -171,10 +190,15 @@ export function ProfileCard({ state }: { state: ReaderState }) {
                 defaultValue:
                   "Sign in again to show your Home profile here — your name and photo come from your Home.",
               })
-            : t("profile-home-note", {
-                defaultValue:
-                  "Your name, photo and line about you are your Home profile: the same in every app you let read it. Save opens a small window from your Home to save the change there.",
-              })}
+            : reserved
+              ? t("profile-reserved-note", {
+                  defaultValue:
+                    "Your name, photo and line about you in Seed Bible. They are kept at your Home.",
+                })
+              : t("profile-home-note", {
+                  defaultValue:
+                    "Your name, photo and line about you are your Home profile: the same in every app you let read it. Save opens a small window from your Home to save the change there.",
+                })}
         </p>
       )}
       <div className="sb-profile-row">
@@ -194,7 +218,7 @@ export function ProfileCard({ state }: { state: ReaderState }) {
           {...(fromHome
             ? {
                 onCroppedFile: async (f: File) => {
-                  setPhoto(await asDataUrl(f));
+                  setPhoto(await (reserved ? smallPhoto(f) : asDataUrl(f)));
                   setDirty(true);
                 },
               }
@@ -335,9 +359,11 @@ export function ProfileCard({ state }: { state: ReaderState }) {
               "A small window opened from your Home. Tap “Save to my profile” there.",
           })}
         {homeChange?.state === "saved" &&
-          t("profile-home-saved", {
-            defaultValue: "✓ Saved to your Home profile",
-          })}
+          (reserved
+            ? t("profile-reserved-saved", { defaultValue: "✓ Saved" })
+            : t("profile-home-saved", {
+                defaultValue: "✓ Saved to your Home profile",
+              }))}
         {homeChange?.state === "not-saved" &&
           t("profile-home-not-saved", {
             defaultValue:

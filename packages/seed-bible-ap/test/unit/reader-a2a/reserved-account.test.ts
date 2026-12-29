@@ -562,3 +562,38 @@ describe("after they set up the account", () => {
     expect(g.calls).toEqual([]);
   });
 });
+
+it("keeps the name and photo they choose, changes only what was named, and stops with the permission", async () => {
+  await connect();
+  const token = await reservedToken();
+  const photo = "data:image/jpeg;base64,AAAA";
+  const none = { firstName: "", lastName: "", about: "", photo: null };
+  const get = async () => (await at("/api/home-profile", token)).json();
+  const save = (body: unknown) => at("/api/home-profile/propose", token, body);
+  expect(await get()).toMatchObject({ ok: true, ...none });
+  expect(
+    (await save({ firstName: " Anna ", lastName: "Berg", photo })).status
+  ).toBe(200);
+  expect(await (await save({ about: "I read." })).json()).toMatchObject({
+    saved: true,
+    firstName: "Anna",
+    photo,
+  });
+  expect(await get()).toMatchObject({
+    firstName: "Anna",
+    lastName: "Berg",
+    about: "I read.",
+    photo,
+  });
+  expect([...g.kept.keys()]).toEqual(["home-profile.jsonld"]);
+  expect((await save({ photo: "https://x.example/a.png" })).status).toBe(400);
+  expect(
+    (await save({ photo: `data:image/png;base64,${"A".repeat(30_000)}` }))
+      .status
+  ).toBe(413);
+  g.state.beforeSave = () =>
+    void g.kept.set("home-profile.jsonld", { revision: 9, text: "{}" });
+  expect((await save({ firstName: "Other" })).status).toBe(409);
+  g.state.refuse = "not_allowed";
+  expect(await get()).toMatchObject({ ok: false, code: "no_grant" });
+});

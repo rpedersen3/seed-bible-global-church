@@ -53,6 +53,8 @@ export function createHomeProfile(deps: {
   base: string;
   bearer: () => string | null;
   homeOrigin: () => string;
+  /** The account is not deployed: the reader keeps these itself at the Home, so there is no window to save in. */
+  reserved?: () => boolean;
   fetchImpl?: typeof fetch;
   /** Opens the Home's window (blank at first) and returns it; null when the browser blocked it. */
   openWindow?: (
@@ -110,7 +112,8 @@ export function createHomeProfile(deps: {
   ): Promise<{ ok: boolean; error?: string }> {
     const token = deps.bearer();
     if (!token) return { ok: false, error: "sign in first" };
-    const win = (deps.openWindow ?? openBlank)("about:blank");
+    const direct = !!deps.reserved?.();
+    const win = direct ? null : (deps.openWindow ?? openBlank)("about:blank");
     const res = await f(`${deps.base}/api/home-profile/propose`, {
       method: "POST",
       headers: {
@@ -123,7 +126,20 @@ export function createHomeProfile(deps: {
       ok?: boolean;
       token?: string;
       error?: string;
+      saved?: boolean;
     } | null;
+    if (direct && res?.ok && out?.saved) {
+      const kept = out as unknown as HomeProfile;
+      value.value = {
+        firstName: kept.firstName,
+        lastName: kept.lastName,
+        about: kept.about,
+        photo: kept.photo,
+      };
+      status.value = "ok";
+      change.value = { state: "saved" };
+      return { ok: true };
+    }
     if (!res?.ok || !out?.token) {
       win?.close();
       return {

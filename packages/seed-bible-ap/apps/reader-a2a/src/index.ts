@@ -1,6 +1,11 @@
 import { decodeJwt } from "jose";
 import { accountState } from "./routes/account";
-import { SET_UP_FIRST } from "./clients/reserved-agent";
+import { ReservedAgent, SET_UP_FIRST } from "./clients/reserved-agent";
+import {
+  readReservedProfile,
+  saveReservedProfile,
+  type ReaderPerson,
+} from "./skills/reserved-profile";
 import { WireRefusal } from "./wires";
 import { joinSessionAsGuest } from "./skills/session";
 // reader-a2a — the Seed Bible reader workspace agent (hello world). Browser → A2A → MCP, the same triad shape as
@@ -17,6 +22,7 @@ import {
   envFor,
   personFromToken,
   readerFromToken,
+  type Reader,
   type SessionEnv,
 } from "./session";
 import { estateById, servedEstates, TOWN } from "../../../estate/faithnet";
@@ -392,6 +398,36 @@ app.get("/api/public-name", async (c) => {
  * contact details the reader has no use for. A change is never written from here (an app may not write a vault
  * record): it is proposed to the Home (`/connect/profile-proposal`), which saves it on the person's yes.
  */
+/** The same two, for a person whose account is not deployed: this reader's own record of them (skills/reserved-profile). */
+async function reservedProfile(
+  env: Env,
+  reader: Reader,
+  act: (agent: ReservedAgent) => Promise<ReaderPerson>
+): Promise<Response> {
+  const headers = { "cache-control": "private, no-store" };
+  try {
+    const agent = await agentFor(
+      envFor(env, reader),
+      reader.agent.toLowerCase()
+    );
+    if (!(agent instanceof ReservedAgent))
+      throw new WireRefusal(
+        409,
+        "your account is set up now — sign in again to use it here"
+      );
+    return Response.json(
+      { ok: true, saved: true, ...(await act(agent)) },
+      { headers }
+    );
+  } catch (e) {
+    if (!(e instanceof WireRefusal)) throw e;
+    const again = /sign in again/.test(e.message);
+    return Response.json(
+      { ok: false, code: again ? "no_grant" : "unreadable", error: e.message },
+      { status: e.status, headers }
+    );
+  }
+}
 app.get("/api/home-profile", async (c) => {
   const bearer = bearerOf(c.req.raw);
   const reader = await personFromToken(c.env, bearer);
@@ -400,12 +436,8 @@ app.get("/api/home-profile", async (c) => {
       { ok: false, error: "sign in to see your Home profile" },
       401
     );
-  // Their Home shares its profile under a grant only a deployed account can give.
   if (reader.reserved)
-    return c.json(
-      { ok: false, code: "account_setup", error: SET_UP_FIRST },
-      409
-    );
+    return reservedProfile(c.env, reader, readReservedProfile);
   const runtime = envFor(c.env, reader).A2A_URL;
   if (!runtime)
     return c.json({ ok: false, error: "A2A_URL is not configured" }, 503);
@@ -458,8 +490,15 @@ app.get("/api/home-profile", async (c) => {
     { "cache-control": "private, no-store" }
   );
 });
-app.post("/api/home-profile/propose", async (c) =>
-  homeForward(
+app.post("/api/home-profile/propose", async (c) => {
+  const reader = await personFromToken(c.env, bearerOf(c.req.raw));
+  if (reader?.reserved) {
+    const change = await c.req.json().catch(() => null);
+    return reservedProfile(c.env, reader, (a) =>
+      saveReservedProfile(a, change)
+    );
+  }
+  return homeForward(
     c,
     "/connect/profile-proposal",
     {
@@ -468,8 +507,8 @@ app.post("/api/home-profile/propose", async (c) =>
       body: await c.req.text(),
     },
     { own: true }
-  )
-);
+  );
+});
 app.get("/api/findable", async (c) =>
   homeForward(c, "/connect/findable", { method: "GET" })
 );
