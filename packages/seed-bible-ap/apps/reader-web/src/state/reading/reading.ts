@@ -110,7 +110,26 @@ export function createReading(deps: ReadingDeps) {
       books.value = list;
   }
 
-  async function goTo(
+  /** The chapter on its way. A turn starts from where the reader is going, not from the chapter still on screen. */
+  let arriving: Promise<void> = Promise.resolve();
+  /** Turns run one after another: two quick presses move two chapters. */
+  function turn(link: () => string | null | undefined): Promise<void> {
+    const from = arriving;
+    return (arriving = from.then(async () => {
+      const l = parseLink(link() ?? null);
+      if (l) await open(l.t, l.b, l.c);
+    }));
+  }
+  function goTo(
+    t: string,
+    b: string,
+    c: number,
+    availableBooks?: TranslationBook[]
+  ): Promise<void> {
+    return (arriving = open(t, b, c, availableBooks));
+  }
+
+  async function open(
     t: string,
     b: string,
     c: number,
@@ -212,14 +231,8 @@ export function createReading(deps: ReadingDeps) {
     return data;
   }
 
-  async function next() {
-    const n = parseLink(chapterData.value?.nextChapterApiLink ?? null);
-    if (n) await goTo(n.t, n.b, n.c);
-  }
-  async function prev() {
-    const p = parseLink(chapterData.value?.previousChapterApiLink ?? null);
-    if (p) await goTo(p.t, p.b, p.c);
-  }
+  const next = () => turn(() => chapterData.value?.nextChapterApiLink);
+  const prev = () => turn(() => chapterData.value?.previousChapterApiLink);
   const hasNext = computed(() => !!chapterData.value?.nextChapterApiLink);
   const hasPrev = computed(() => !!chapterData.value?.previousChapterApiLink);
 

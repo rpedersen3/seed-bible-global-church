@@ -64,7 +64,7 @@ export const DEFAULT_ESTATE: EstateId = "faithnet";
  *  workspace has its own list (`ESTATE_IDS`) and is the one that decides. */
 export const OFFERED_ESTATES = servedEstates({
   ESTATE_IDS:
-    (import.meta.env["VITE_ESTATE_IDS"] as string | undefined) ??
+    (import.meta.env?.["VITE_ESTATE_IDS"] as string | undefined) ??
     DEFAULT_ESTATE,
 });
 /** The Home of whoever is signed in; the town's own for nobody, or a session naming an estate no longer known. */
@@ -75,11 +75,11 @@ export const isTownsPerson = (s: Pick<ReaderSession, "estate">) =>
   homeOf(s).reach === "all";
 /** The relying delegate the Home registers for `seed-bible-reader` — set at client registration (an operator step). */
 const CONNECT_DELEGATE =
-  (import.meta.env["VITE_CONNECT_DELEGATE"] as string | undefined) ?? "";
+  (import.meta.env?.["VITE_CONNECT_DELEGATE"] as string | undefined) ?? "";
 export const HOME_SIGNIN_AVAILABLE = /^0x[0-9a-fA-F]{40}$/.test(
   CONNECT_DELEGATE
 );
-export const DEV_READER_AVAILABLE = Boolean(import.meta.env.DEV);
+export const DEV_READER_AVAILABLE = Boolean(import.meta.env?.DEV);
 const ASK_AS_ME = "ask-as-me";
 
 const KEY = "sbr.session";

@@ -86,6 +86,20 @@ function fakeApi(down = { value: false }): ReadingApi {
 }
 
 describe("reading", () => {
+  it("turns from the chapter on its way, not the one still on screen", async () => {
+    const r = createReading({
+      api: fakeApi(),
+      chapters: memoryStores().chapters,
+    });
+    await r.goTo("BSB", "JHN", 3);
+    await Promise.all([r.next(), r.next()]);
+    expect(r.chapterRef.value).toBe("JHN.5");
+    const forward = r.goTo("BSB", "JHN", 6);
+    await r.prev();
+    await forward;
+    expect(r.chapterRef.value).toBe("JHN.5");
+  });
+
   it("opens a chapter and follows next and previous", async () => {
     const changes: string[] = [];
     const r = createReading({
