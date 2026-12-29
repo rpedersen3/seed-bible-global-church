@@ -350,7 +350,11 @@ export function ProfilePane({ state }: { state: ReaderState }) {
 
   const mine = state.profile.mine.value;
   const home = state.homeProfile.value.value;
-  const name = fullName(home) || mine?.displayName || s.name || s.sub;
+  const name =
+    fullName(home) ||
+    mine?.displayName ||
+    s.name ||
+    t("you", { defaultValue: "You" });
   const picture = home ? home.photo : mine?.picture;
   // Your line about you is your Home profile's; the reader's own copy only until the Home's has been read.
   const about = home ? home.about : mine?.about;
