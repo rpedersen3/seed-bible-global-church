@@ -1,19 +1,17 @@
-// A PERSON WHOSE ACCOUNT IS NOT DEPLOYED (agenticprimitives spec 471). They have no agent to ask and no account that
-// could sign a delegation, so their Home keeps this reader's records in the reader's one folder there, under a
-// separate 7-day permission they can stop at any time. This class answers the same `library.*` steps `PersonAgent`
-// does, for that one folder, by asking their Home's private gate; every other step says what is missing.
+// A PERSON WHOSE ACCOUNT IS NOT DEPLOYED (agenticprimitives specs 471 and 472). They are asked for exactly as anyone
+// is: one `library.*` step at their own agent (`/harness/ask`), which keeps it in their own vault as an ordinary Library
+// document. So their marks are where they will be, and as they will be, when the account is deployed: nothing moves.
+//
+// What differs is the permission. A deployed account signs a delegation; this one cannot yet, so this workspace signs
+// each ask with its own key under the 7-day permission the person gave at their Home, which their vault checks on
+// every request and they can stop at any time. It covers this reader's one folder and nothing else.
 //
 // Nothing here is cached: stopping the permission takes effect at the next request.
+import { requestBodyHash } from "@agenticprimitives/a2a/standard";
 import { accountDigest } from "@agenticprimitives/verifiable-credentials/account";
 import { sign as signRaw } from "viem/accounts";
 import type { Hex } from "viem";
-import {
-  MANIFEST_NAME,
-  SEED_FOLDER,
-  type LibraryList,
-  type LibraryRead,
-  type LibrarySaved,
-} from "../../../../lib/library-client";
+import { SEED_FOLDER } from "../../../../lib/library-client";
 import { READER_CLIENT_ID } from "../../../../estate/faithnet";
 import { WireRefusal } from "../wires";
 import {
@@ -28,17 +26,7 @@ export interface ReservedAccess {
   /** Seconds since the epoch. */
   expires: number;
 }
-export type RecordCommand =
-  | { op: "read"; name: string }
-  | { op: "list" }
-  | { op: "save"; name: string; revision: number; text: string };
-export interface RecordReply {
-  ok?: boolean;
-  error?: string;
-  record?: { name: string; revision: number; text?: string } | null;
-  records?: Array<{ name: string; revision: number }>;
-}
-/** The Home the gate answers for. A permission is for one Home on one chain. */
+/** The Home the permission is from. A permission is for one Home on one chain. */
 export interface ReservedHome {
   home: string;
   chainId: number;
@@ -61,23 +49,21 @@ const WORDS: Record<string, [number, string]> = {
     409,
     "your account is set up now: this reader needs its permission to ask your agent — sign in again",
   ],
+  not_available_before_deployment: [409, SET_UP_FIRST],
   full: [409, "your Home holds as many of this reader's records as it can"],
   busy: [429, "too many changes at once — they are sent again shortly"],
   invalid_request: [413, "this is too long for your Home to keep"],
+  unavailable: [503, "your Home could not be reached just now"],
 };
-
-/** The name of a document inside this reader's folder at the Home, or null when it is not in that folder. */
-export function recordName(folder: unknown, name: unknown): string | null {
-  const f = String(folder ?? "");
-  if (f !== SEED_FOLDER && !f.startsWith(`${SEED_FOLDER}/`)) return null;
-  return [...f.split("/").slice(1), String(name ?? "")].join("/");
-}
-const missing = (name: string) =>
-  new WireRefusal(409, `no document named "${name}"`);
+const STEPS = new Set([
+  "library.file.read",
+  "library.files.list",
+  "library.file.save",
+]);
+const inFolder = (folder: unknown) =>
+  folder === SEED_FOLDER || String(folder).startsWith(`${SEED_FOLDER}/`);
 
 export class ReservedAgent extends PersonAgent {
-  private readonly revisions = new Map<string, number>();
-
   constructor(
     env: PersonAgentEnv,
     reader: string,
@@ -89,144 +75,53 @@ export class ReservedAgent extends PersonAgent {
     this.shelf = `reserved:${this.shelf}`;
   }
 
-  async records(command: RecordCommand): Promise<RecordReply> {
-    const request = {
+  /** This exact body, under the permission the person gave: signed by this workspace's own key. */
+  protected override async authorization(raw: string): Promise<string> {
+    const ask = {
       iss: this.at.home,
       chainId: this.at.chainId,
       owner: this.reader.toLowerCase(),
       client_id: READER_CLIENT_ID,
       ref: this.access.ref,
       at: Math.floor(Date.now() / 1000),
-      command,
+      bodyHash: requestBodyHash(raw).toLowerCase(),
     };
     const signature = await signRaw({
-      hash: accountDigest({
-        domain: "ap-reserved-app-request-v1",
-        request,
-      }) as Hex,
+      hash: accountDigest({ domain: "ap-reserved-app-ask-v1", ask }) as Hex,
       privateKey: this.key,
       to: "hex",
     });
-    const res = await this.fetch(`${this.origin}/app-access/records`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ ...request, signature }),
-    }).catch(() => null);
-    const out = (await res?.json().catch(() => null)) as RecordReply | null;
-    if (res?.ok && out?.ok) return out;
-    if (out?.error === "conflict") throw new RecordMoved();
-    const [status, words] = WORDS[String(out?.error)] ?? [
-      503,
-      "your Home could not be reached just now",
-    ];
-    throw new WireRefusal(status, words);
+    const token = btoa(JSON.stringify({ ...ask, signature }))
+      .replace(/\+/g, "-")
+      .replace(/\//g, "_")
+      .replace(/=+$/, "");
+    return `AP-App-Access ${token}`;
   }
 
   override async run<T>(
     steps: PlanStep[],
-    _message?: string,
+    message = "",
     opts: { addressee?: string } = {}
   ): Promise<PersonAgentOutcome<T>> {
     const step = steps[0];
+    // Their agent refuses these too. Said here so nothing is sent that cannot be answered.
     if (
       steps.length !== 1 ||
       !step ||
+      !STEPS.has(step.toolId) ||
+      !inFolder(step.args["folder"]) ||
+      step.args["accessPolicy"] === "public" ||
       (opts.addressee && opts.addressee.toLowerCase() !== this.reader)
     )
       throw new WireRefusal(409, SET_UP_FIRST);
-    const done = (result: unknown) => ({ runRef: null, result: result as T });
-    const a = step.args;
-    if (step.toolId === "library.files.list")
-      return done(await this.list(String(a["folder"] ?? "")));
-    const name = recordName(a["folder"], a["name"]);
-    if (name && step.toolId === "library.file.read")
-      return done(await this.read(name));
-    if (
-      name &&
-      step.toolId === "library.file.save" &&
-      typeof a["text"] === "string" &&
-      a["accessPolicy"] !== "public"
-    )
-      return done(await this.save(name, a["text"]));
-    throw new WireRefusal(409, SET_UP_FIRST);
-  }
-
-  /** A collection's manifest is only the list of its buckets, and the Home can always say that itself. */
-  private async manifest(collection: string): Promise<LibraryRead> {
-    const { records = [] } = await this.records({ op: "list" });
-    const buckets: Record<string, unknown> = {};
-    for (const r of records) {
-      const parts = r.name.split("/");
-      if (parts[0] !== collection) continue;
-      const file = parts.at(-1)!;
-      const stem = file.replace(/\.jsonld$/, "");
-      buckets[parts.length === 3 ? `${parts[1]}.${stem}` : stem] = {
-        bucket: file,
-        version: r.revision,
-      };
+    try {
+      return await super.run<T>(steps, message);
+    } catch (e) {
+      if (!(e instanceof WireRefusal)) throw e;
+      if (e.message === "conflict") throw new RecordMoved();
+      const said = WORDS[e.message];
+      // Anything else is their agent's own answer about the document (none by that name, for one).
+      throw said ? new WireRefusal(...said) : e;
     }
-    return {
-      read: true,
-      text: JSON.stringify({ collection, buckets }),
-    } as LibraryRead;
-  }
-
-  private async read(name: string): Promise<LibraryRead> {
-    if (name.endsWith(`/${MANIFEST_NAME}`))
-      return this.manifest(name.slice(0, -MANIFEST_NAME.length - 1));
-    const { record } = await this.records({ op: "read", name });
-    this.revisions.set(name, record?.revision ?? 0);
-    if (!record) throw missing(name);
-    return {
-      read: true,
-      text: record.text ?? "",
-      file: { id: name, version: record.revision },
-    } as LibraryRead;
-  }
-
-  private async save(name: string, text: string): Promise<LibrarySaved> {
-    if (name.endsWith(`/${MANIFEST_NAME}`))
-      return {
-        saved: true,
-        file: { id: name, version: 1 },
-      } as LibrarySaved;
-    let revision = this.revisions.get(name);
-    if (revision === undefined) {
-      const { record } = await this.records({ op: "read", name });
-      revision = record?.revision ?? 0;
-    }
-    this.revisions.delete(name);
-    const { record } = await this.records({
-      op: "save",
-      name,
-      revision,
-      text,
-    });
-    if (!record) throw new WireRefusal(502, "your Home did not keep this");
-    this.revisions.set(name, record.revision);
-    return {
-      saved: true,
-      file: { id: name, version: record.revision },
-    } as LibrarySaved;
-  }
-
-  private async list(folder: string): Promise<LibraryList> {
-    const prefix = recordName(folder, "");
-    if (prefix === null) throw new WireRefusal(409, SET_UP_FIRST);
-    const { records = [] } = await this.records({ op: "list" });
-    const files = records
-      .filter(
-        (r) =>
-          r.name.startsWith(prefix) &&
-          !r.name.slice(prefix.length).includes("/")
-      )
-      .map((r) => ({
-        id: r.name,
-        name: r.name.slice(prefix.length),
-        folder,
-        version: r.revision,
-        contentType: "application/ld+json",
-      }));
-    return { files, count: files.length };
   }
 }

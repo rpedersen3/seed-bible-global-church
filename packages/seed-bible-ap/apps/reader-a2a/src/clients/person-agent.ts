@@ -13,7 +13,6 @@ import {
 } from "@agenticprimitives/a2a/standard";
 import { sign as signRaw } from "viem/accounts";
 import type { Hex } from "viem";
-import { READER_CLIENT_ID } from "../../../../estate/faithnet";
 import { WireRefusal, type DelegationWire } from "../wires";
 
 export interface PersonAgentEnv {
@@ -72,7 +71,7 @@ export class PersonAgent {
   ) => Promise<Response>;
 
   /** This exact body, asked as the reader: their wire and this workspace's key over it. */
-  private async assertion(raw: string): Promise<string> {
+  protected async authorization(raw: string): Promise<string> {
     if (!this.wire)
       throw new WireRefusal(409, "the reader's account is not set up");
     const base: Omit<CallerAssertionV1, "signature"> = {
@@ -92,36 +91,6 @@ export class PersonAgent {
       signature: wrapSessionSignature(this.wire as never, sig),
     };
     return sessionAuthorizationHeader(assertion);
-  }
-
-  /** What this reader kept at their Home before their account was deployed (skills/carry.ts). Reads only. */
-  async kept<T>(
-    command: { op: "list" } | { op: "read"; name: string }
-  ): Promise<T> {
-    const raw = JSON.stringify({
-      // What the assertion says it is for; their Home refuses a body that does not say the same.
-      method: STANDARD_SURFACE_SKILL,
-      client_id: READER_CLIENT_ID,
-      command,
-      nonce: crypto.randomUUID(),
-    });
-    const res = await this.fetch(`${this.origin}/app-access/carry`, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        authorization: await this.assertion(raw),
-      },
-      body: raw,
-    }).catch(() => null);
-    const out = (await res?.json().catch(() => null)) as
-      | (T & { ok?: boolean; error?: string })
-      | null;
-    if (!res?.ok || !out?.ok)
-      throw new WireRefusal(
-        res?.status ?? 502,
-        `your Home did not hand over your earlier marks (${out?.error ?? "unreachable"})`
-      );
-    return out;
   }
 
   /** ONE supplied plan at the reader's agent, as them. The first step's result, or a refusal in their agent's words. */
@@ -154,7 +123,7 @@ export class PersonAgent {
         ? { background: true }
         : {}),
     });
-    const authorization = await this.assertion(raw);
+    const authorization = await this.authorization(raw);
     const res = await this.fetch(`${this.origin}/harness/ask`, {
       method: "POST",
       headers: {

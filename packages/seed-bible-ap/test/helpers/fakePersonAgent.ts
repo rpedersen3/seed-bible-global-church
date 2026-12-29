@@ -12,6 +12,7 @@ import {
   requestBodyHash,
 } from "@agenticprimitives/a2a/standard";
 import { hashDelegation } from "@agenticprimitives/delegation";
+import { accountDigest } from "@agenticprimitives/verifiable-credentials/account";
 import { recoverAddress, recoverMessageAddress, type Hex } from "viem";
 import { wireProblem } from "../../apps/reader-a2a/src/wires";
 import { TOWN } from "../../estate/faithnet";
@@ -50,7 +51,24 @@ export interface FakePersonAgentOptions {
   now?: () => number;
   /** Tools this agent's playbook does not offer (an older snapshot): refused in the runtime's words. */
   refuse?: string[];
+  /** A person whose account is not deployed (agenticprimitives spec 472): what their vault says of the permission this
+   *  ask is made under. Null honours it; a word refuses in the runtime's own. Absent: nobody is honoured. */
+  undeployed?: (ask: AppAsk, signer: string) => string | null;
 }
+export interface AppAsk {
+  iss: string;
+  chainId: number;
+  owner: string;
+  client_id: string;
+  ref: string;
+  at: number;
+  bodyHash: string;
+}
+const APP_STEPS = new Set([
+  "library.file.read",
+  "library.files.list",
+  "library.file.save",
+]);
 
 export interface FakePersonAgent {
   app: Hono;
@@ -58,6 +76,8 @@ export interface FakePersonAgent {
   asks: AskRecord[];
   /** Every refusal at the door, in order (status and words). */
   refusals: Array<{ status: number; error: string }>;
+  /** Every ask honoured for a person whose account is not deployed, in order. */
+  appAsks: Array<{ owner: string; step: PlanStep }>;
 }
 
 const LIBRARY = new Set<string>(LIBRARY_TOOL_IDS);
@@ -66,6 +86,7 @@ export function fakePersonAgent(opts: FakePersonAgentOptions): FakePersonAgent {
   const app = new Hono();
   const asks: AskRecord[] = [];
   const refusals: Array<{ status: number; error: string }> = [];
+  const appAsks: FakePersonAgent["appAsks"] = [];
   let runs = 0;
   const now = opts.now ?? (() => Date.now());
   const refuse = (status: number, error: string) => {
@@ -75,6 +96,69 @@ export function fakePersonAgent(opts: FakePersonAgentOptions): FakePersonAgent {
 
   app.post("/harness/ask", async (c) => {
     const raw = await c.req.text();
+    // The same door, for a person whose account is not deployed: the app's own key signs the ask.
+    const scheme = (c.req.header("authorization") ?? "").split(" ");
+    if (scheme[0] === "AP-App-Access") {
+      const no = (error: string, status = 403) =>
+        Response.json({ ok: false, error }, { status });
+      const { signature, ...ask } = JSON.parse(
+        atob(scheme[1]!.replace(/-/g, "+").replace(/_/g, "/"))
+      ) as AppAsk & { signature: Hex };
+      const signer = (
+        await recoverAddress({
+          hash: accountDigest({
+            domain: "ap-reserved-app-ask-v1",
+            ask,
+          }) as Hex,
+          signature,
+        })
+      ).toLowerCase();
+      if (
+        ask.bodyHash !== requestBodyHash(raw).toLowerCase() ||
+        Math.abs(Math.floor(now() / 1000) - ask.at) > 60
+      )
+        return no("not_allowed");
+      const body = JSON.parse(raw) as {
+        addressee?: string;
+        plan?: { steps?: PlanStep[] };
+      };
+      const [step, more] = body.plan?.steps ?? [];
+      const folder = String(step?.args?.["folder"] ?? "");
+      if (
+        !step ||
+        more ||
+        !APP_STEPS.has(step.toolId) ||
+        String(body.addressee).toLowerCase() !== ask.owner ||
+        !(folder === "seed-bible" || folder.startsWith("seed-bible/")) ||
+        step.args["accessPolicy"] === "public"
+      )
+        return no("not_available_before_deployment");
+      const refused = opts.undeployed
+        ? opts.undeployed(ask, signer)
+        : "not_allowed";
+      if (refused)
+        return no(
+          refused,
+          refused === "not_allowed" ? 403 : refused === "busy" ? 429 : 409
+        );
+      // An id can name a document anywhere: the path decides, as at the real door.
+      const { id: _id, ...args } = step.args;
+      const there = opts.library
+        .entries(ask.owner)
+        .find((e) => e.folder === folder && e.name === args["name"]);
+      const result = await opts.library.run(
+        ask.owner,
+        step.toolId,
+        step.toolId === "library.file.save"
+          ? { ...args, ...(there && { id: there.id }) }
+          : step.args
+      );
+      appAsks.push({ owner: ask.owner, step });
+      return c.json({
+        ok: true,
+        reply: { kind: "done", results: [{ toolId: step.toolId, result }] },
+      });
+    }
     const assertion = parseSessionAuthorization(c.req.header("authorization"));
     if (!assertion) return refuse(401, "no A2A-Session assertion");
     if (assertion.bodyHash !== requestBodyHash(raw))
@@ -224,5 +308,5 @@ export function fakePersonAgent(opts: FakePersonAgentOptions): FakePersonAgent {
     }
   }
 
-  return { app, asks, refusals };
+  return { app, asks, refusals, appAsks };
 }

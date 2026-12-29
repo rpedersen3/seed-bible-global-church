@@ -164,39 +164,12 @@ async function put(env: WireEnv, key: string, value: unknown) {
     .run();
 }
 
-/** Keep it, and remember that there will be records to move when the account is deployed. The caller proved it works. */
-export async function keepReserved(
+/** Kept once the person's own agent has honoured it. */
+export const keepReserved = (
   env: WireEnv,
   reader: string,
   reserved: { ref: string; expires: number }
-): Promise<void> {
-  await saveCarry(env, reader, { done: [] });
-  await put(env, keyOf(env, reader), { reserved });
-}
-
-export interface CarryRow {
-  done: string[];
-}
-const carryKey = (env: WireEnv, reader: string) =>
-  `carry:${keyOf(env, reader)}`;
-export async function carryRow(
-  env: WireEnv,
-  reader: string
-): Promise<CarryRow | null> {
-  const row = await db(env)
-    .prepare("SELECT wire_json FROM wires WHERE reader = ?")
-    .bind(carryKey(env, reader))
-    .first<{ wire_json: string }>();
-  return row ? (JSON.parse(row.wire_json) as CarryRow) : null;
-}
-export const saveCarry = (env: WireEnv, reader: string, row: CarryRow) =>
-  put(env, carryKey(env, reader), row);
-export async function clearCarry(env: WireEnv, reader: string) {
-  await db(env)
-    .prepare("DELETE FROM wires WHERE reader = ?")
-    .bind(carryKey(env, reader))
-    .run();
-}
+): Promise<void> => put(env, keyOf(env, reader), { reserved });
 
 export async function dropWire(env: WireEnv, reader: string): Promise<void> {
   await db(env)

@@ -132,14 +132,3 @@ export async function accountStateOf(
     ? ((await res.json().catch(() => null)) as AccountState | null)
     : null;
 }
-
-/** Whether marks from before the account was deployed are still moving into the person's Library. */
-export async function marksMoving(token: string): Promise<boolean> {
-  const res = await fetch(`${A2A_BASE}/api/connect/moving`, {
-    headers: { authorization: `Bearer ${token}` },
-  }).catch(() => null);
-  const out = res?.ok
-    ? ((await res.json().catch(() => null)) as { moving?: boolean } | null)
-    : null;
-  return out?.moving === true;
-}

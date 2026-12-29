@@ -1,7 +1,12 @@
-// THE NAME, PHOTO AND LINE OF A PERSON WHOSE ACCOUNT IS NOT DEPLOYED (agenticprimitives spec 471). A Home profile is
-// shared under a grant only a deployed account can give, so until then what they type here is kept as this reader's own
-// record, in its one folder at their Home, under the permission they already gave. It is never read as their Home
-// profile, and nothing else of theirs is read or changed.
+// THE NAME, PHOTO AND LINE OF A PERSON WHOSE ACCOUNT IS NOT DEPLOYED (agenticprimitives specs 471, 472). A Home profile
+// is shared under a grant only a deployed account can give, so until then what they type here is kept as this reader's
+// own document, in its one folder of their Library, under the permission they already gave. It is an ordinary Library
+// document and stays where it is when the account is deployed. It is never read as their Home profile.
+import {
+  saveJsonLdStep,
+  SEED_FOLDER,
+  type LibraryRead,
+} from "../../../../lib/library-client";
 import { WireRefusal } from "../wires";
 import type { ReservedAgent } from "../clients/reserved-agent";
 
@@ -16,30 +21,45 @@ export interface ReaderPerson {
   photo: string | null;
 }
 const PHOTO = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
-const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+const text_ = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 
-async function read(
-  agent: ReservedAgent
-): Promise<{ person: ReaderPerson; revision: number }> {
-  const { record } = await agent.records({
-    op: "read",
-    name: RESERVED_PROFILE,
-  });
-  const d = JSON.parse(record?.text ?? "{}") as Record<string, unknown>;
+const AT = { folder: SEED_FOLDER, name: RESERVED_PROFILE };
+const absent = (e: unknown) =>
+  e instanceof WireRefusal && /no document named/i.test(e.message);
+
+async function read(agent: ReservedAgent): Promise<ReaderPerson> {
+  // A photo is longer than one read of a Library document: the rest is asked for from where the last one ended.
+  let text = "";
+  for (let more = true; more; ) {
+    const { result: r } = await agent
+      .run<LibraryRead>(
+        [
+          {
+            toolId: "library.file.read",
+            args: { ...AT, ...(text && { offset: text.length }) },
+          },
+        ],
+        "read my name and photo"
+      )
+      .catch((e: unknown) => {
+        if (absent(e)) return { result: { read: false } as LibraryRead };
+        throw e;
+      });
+    if (!r.read) break;
+    text += r.text ?? "";
+    more = r.truncated === true && !!r.text;
+  }
+  const d = JSON.parse(text || "{}") as Record<string, unknown>;
   return {
-    person: {
-      firstName: text(d["givenName"]),
-      lastName: text(d["familyName"]),
-      about: text(d["description"]),
-      photo: PHOTO.test(text(d["image"])) ? text(d["image"]) : null,
-    },
-    revision: record?.revision ?? 0,
+    firstName: text_(d["givenName"]),
+    lastName: text_(d["familyName"]),
+    about: text_(d["description"]),
+    photo: PHOTO.test(text_(d["image"])) ? text_(d["image"]) : null,
   };
 }
-export const readReservedProfile = async (agent: ReservedAgent) =>
-  (await read(agent)).person;
+export const readReservedProfile = read;
 
-/** Changes only what was named. A change made on another device in between is refused by the Home, never overwritten. */
+/** Changes only what was named. */
 export async function saveReservedProfile(
   agent: ReservedAgent,
   change: unknown
@@ -66,20 +86,24 @@ export async function saveReservedProfile(
   }
   if (!Object.keys(next).length)
     throw new WireRefusal(400, "nothing to change");
-  const { person, revision } = await read(agent);
+  const person = await read(agent);
   const saved = { ...person, ...next };
-  await agent.records({
-    op: "save",
-    name: RESERVED_PROFILE,
-    revision,
-    text: JSON.stringify({
-      "@context": "https://schema.org",
-      "@type": "Person",
-      ...(saved.firstName && { givenName: saved.firstName }),
-      ...(saved.lastName && { familyName: saved.lastName }),
-      ...(saved.about && { description: saved.about }),
-      ...(saved.photo && { image: saved.photo }),
-    }),
-  });
+  await agent.run(
+    [
+      saveJsonLdStep(
+        AT.folder,
+        AT.name,
+        JSON.stringify({
+          "@context": "https://schema.org",
+          "@type": "Person",
+          ...(saved.firstName && { givenName: saved.firstName }),
+          ...(saved.lastName && { familyName: saved.lastName }),
+          ...(saved.about && { description: saved.about }),
+          ...(saved.photo && { image: saved.photo }),
+        })
+      ),
+    ],
+    "keep my name and photo"
+  );
   return saved;
 }
